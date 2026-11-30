@@ -1,0 +1,321 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+ Title="Victory Control Center · 可视化控制中心" Width="1100" Height="820" MinWidth="820" MinHeight="550"
+ WindowStartupLocation="CenterScreen" WindowStyle="None" ResizeMode="CanResize"
+ Background="#101216" Foreground="#EBEDF0" FontFamily="Microsoft YaHei UI" FontSize="13"
+ UseLayoutRounding="True" SnapsToDevicePixels="True">
+ <shell:WindowChrome.WindowChrome>
+  <shell:WindowChrome CaptionHeight="44" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="10"/>
+ </shell:WindowChrome.WindowChrome>
+ <Window.Resources>
+  <SolidColorBrush x:Key="Text" Color="#ECEEF2"/>
+  <SolidColorBrush x:Key="Muted" Color="#A0A7B2"/>
+  <SolidColorBrush x:Key="Subtle" Color="#6F7886"/>
+  <SolidColorBrush x:Key="Accent" Color="#A8E05F"/>
+  <LinearGradientBrush x:Key="SunsetAccent" StartPoint="0,0" EndPoint="1,1">
+   <GradientStop Color="#FFC45C" Offset="0"/><GradientStop Color="#F97B95" Offset="0.52"/><GradientStop Color="#B98BFA" Offset="1"/>
+  </LinearGradientBrush>
+  <LinearGradientBrush x:Key="SunsetHero" StartPoint="0,0" EndPoint="1,0.85">
+   <GradientStop Color="#35242A" Offset="0"/><GradientStop Color="#282034" Offset="0.56"/><GradientStop Color="#1B2230" Offset="1"/>
+  </LinearGradientBrush>
+  <LinearGradientBrush x:Key="SunsetHeroBorder" StartPoint="0,0" EndPoint="1,1">
+   <GradientStop Color="#785341" Offset="0"/><GradientStop Color="#67435D" Offset="0.52"/><GradientStop Color="#51466C" Offset="1"/>
+  </LinearGradientBrush>
+  <SolidColorBrush x:Key="Card" Color="#1A1D23"/>
+  <SolidColorBrush x:Key="Line" Color="#30353E"/>
+  <Style TargetType="TextBlock">
+   <Setter Property="Foreground" Value="{StaticResource Text}"/>
+   <Setter Property="TextOptions.TextFormattingMode" Value="Display"/>
+  </Style>
+  <Style x:Key="MutedText" TargetType="TextBlock">
+   <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+   <Setter Property="FontSize" Value="12"/>
+  </Style>
+  <Style x:Key="FieldLabel" TargetType="TextBlock">
+   <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+   <Setter Property="FontSize" Value="12"/>
+   <Setter Property="Margin" Value="0,0,0,4"/>
+  </Style>
+  <Style x:Key="Section" TargetType="TextBlock">
+   <Setter Property="FontSize" Value="16"/>
+   <Setter Property="FontWeight" Value="SemiBold"/>
+  </Style>
+  <Style x:Key="CardStyle" TargetType="Border">
+   <Setter Property="Background" Value="{StaticResource Card}"/>
+   <Setter Property="BorderBrush" Value="{StaticResource Line}"/>
+   <Setter Property="BorderThickness" Value="1"/>
+   <Setter Property="CornerRadius" Value="12"/>
+   <Setter Property="Padding" Value="15"/>
+   <Setter Property="Margin" Value="0,0,0,10"/>
+  </Style>
+  <Style TargetType="Button">
+   <Setter Property="Foreground" Value="{StaticResource Text}"/>
+   <Setter Property="Background" Value="#252A32"/>
+   <Setter Property="BorderBrush" Value="#383E48"/>
+   <Setter Property="BorderThickness" Value="1"/>
+   <Setter Property="FontSize" Value="13"/>
+   <Setter Property="Padding" Value="14,10"/>
+   <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="Button">
+      <Border x:Name="Face" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+        BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="7" Padding="{TemplateBinding Padding}">
+       <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+      </Border>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="Opacity" Value="0.84"/></Trigger>
+       <Trigger Property="IsPressed" Value="True"><Setter TargetName="Face" Property="Opacity" Value="0.66"/></Trigger>
+       <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="#A8E05F"/></Trigger>
+       <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Face" Property="Opacity" Value="0.65"/><Setter Property="Cursor" Value="Arrow"/></Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+  <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+   <Setter Property="Background" Value="#A8E05F"/>
+   <Setter Property="Foreground" Value="#16210D"/>
+   <Setter Property="BorderBrush" Value="#A8E05F"/>
+   <Setter Property="FontWeight" Value="SemiBold"/>
+   <Setter Property="FontSize" Value="15"/><Style.Triggers><Trigger Property="IsEnabled" Value="False"><Setter Property="Background" Value="#35422E"/><Setter Property="BorderBrush" Value="#46543D"/><Setter Property="Foreground" Value="#C0CCB5"/></Trigger></Style.Triggers>
+  </Style>
+  <Style x:Key="ChromeButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+   <Setter Property="Background" Value="Transparent"/>
+   <Setter Property="BorderBrush" Value="Transparent"/>
+   <Setter Property="Width" Value="42"/>
+   <Setter Property="Height" Value="34"/>
+   <Setter Property="Padding" Value="0"/>
+   <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
+   <Setter Property="FontSize" Value="11"/>
+   <Setter Property="shell:WindowChrome.IsHitTestVisibleInChrome" Value="True"/>
+   <Setter Property="Margin" Value="1,0"/>
+  </Style>
+  <Style TargetType="TextBox">
+   <Setter Property="Foreground" Value="{StaticResource Text}"/>
+   <Setter Property="Background" Value="#111419"/>
+   <Setter Property="BorderBrush" Value="#3B424C"/>
+   <Setter Property="CaretBrush" Value="#A8E05F"/>
+   <Setter Property="Padding" Value="11,0"/>
+   <Setter Property="VerticalContentAlignment" Value="Center"/>
+   <Setter Property="Height" Value="40"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="TextBox">
+      <Border x:Name="Field" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="7">
+       <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalAlignment="Center"/>
+      </Border>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Field" Property="BorderBrush" Value="#A8E05F"/></Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+  <Style TargetType="ComboBoxItem">
+   <Setter Property="Foreground" Value="{StaticResource Text}"/>
+   <Setter Property="Background" Value="Transparent"/>
+   <Setter Property="Padding" Value="11,9"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="ComboBoxItem">
+      <Border x:Name="ItemFace" Background="{TemplateBinding Background}" CornerRadius="5" Padding="{TemplateBinding Padding}" Margin="2,1">
+       <ContentPresenter/>
+      </Border>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="ItemFace" Property="Background" Value="#343B43"/></Trigger>
+       <Trigger Property="IsSelected" Value="True"><Setter TargetName="ItemFace" Property="Background" Value="#34432C"/><Setter Property="Foreground" Value="#B9EB80"/></Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+  <Style TargetType="ComboBox">
+   <Setter Property="Foreground" Value="{StaticResource Text}"/>
+   <Setter Property="Background" Value="#13161B"/>
+   <Setter Property="BorderBrush" Value="#3B424C"/>
+   <Setter Property="Height" Value="35"/>
+   <Setter Property="MaxDropDownHeight" Value="300"/>
+   <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="ComboBox">
+      <Grid>
+       <ToggleButton x:Name="DropToggle" Focusable="False" ClickMode="Press" IsChecked="{Binding IsDropDownOpen,RelativeSource={RelativeSource TemplatedParent},Mode=TwoWay}">
+        <ToggleButton.Template>
+         <ControlTemplate TargetType="ToggleButton">
+          <Border x:Name="ComboFace" Background="#13161B" BorderBrush="#3B424C" BorderThickness="1" CornerRadius="7">
+           <Path Data="M 0 0 L 4.5 4.5 L 9 0" Stroke="#A8B0BC" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,13,0"/>
+          </Border>
+          <ControlTemplate.Triggers>
+           <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="ComboFace" Property="Background" Value="#1C2229"/><Setter TargetName="ComboFace" Property="BorderBrush" Value="#596471"/></Trigger>
+           <Trigger Property="IsChecked" Value="True"><Setter TargetName="ComboFace" Property="BorderBrush" Value="#A8E05F"/></Trigger>
+          </ControlTemplate.Triggers>
+         </ControlTemplate>
+        </ToggleButton.Template>
+       </ToggleButton>
+       <ContentPresenter IsHitTestVisible="False" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}" Margin="12,0,31,0" VerticalAlignment="Center"/>
+       <Popup x:Name="PART_Popup" Placement="Bottom" IsOpen="{TemplateBinding IsDropDownOpen}" AllowsTransparency="True" Focusable="False" PopupAnimation="Fade">
+        <Border Background="#20242B" BorderBrush="#414955" BorderThickness="1" CornerRadius="8" Padding="4" MinWidth="{Binding ActualWidth,RelativeSource={RelativeSource TemplatedParent}}" MaxHeight="{TemplateBinding MaxDropDownHeight}">
+         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" CanContentScroll="True"><ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/></ScrollViewer>
+        </Border>
+       </Popup>
+      </Grid>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsEnabled" Value="False"><Setter TargetName="DropToggle" Property="Opacity" Value="0.48"/><Setter Property="Foreground" Value="#77818D"/></Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+  <Style TargetType="CheckBox">
+   <Setter Property="Foreground" Value="{StaticResource Text}"/>
+   <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="CheckBox">
+      <Grid>
+       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="42"/></Grid.ColumnDefinitions>
+       <ContentPresenter VerticalAlignment="Center" Margin="0,0,10,0"/>
+       <Border x:Name="Track" Grid.Column="1" Width="38" Height="22" CornerRadius="11" Background="#343C46" BorderThickness="1" BorderBrush="#4D5865" HorizontalAlignment="Right">
+        <Ellipse x:Name="Knob" Width="14" Height="14" Fill="#B3BEC9" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="3,0"/>
+       </Border>
+      </Grid>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsChecked" Value="True"><Setter TargetName="Track" Property="Background" Value="#A8E05F"/><Setter TargetName="Track" Property="BorderBrush" Value="#A8E05F"/><Setter TargetName="Knob" Property="Fill" Value="#18250C"/><Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right"/></Trigger>
+       <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+  <Style x:Key="SlimScrollBar" TargetType="ScrollBar">
+   <Setter Property="Width" Value="7"/><Setter Property="MinWidth" Value="0"/><Setter Property="MaxWidth" Value="7"/>
+   <Setter Property="Background" Value="#101216"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="ScrollBar">
+      <Grid Background="{TemplateBinding Background}">
+       <Track x:Name="PART_Track" IsDirectionReversed="True" Orientation="{TemplateBinding Orientation}">
+        <Track.DecreaseRepeatButton><RepeatButton Command="ScrollBar.PageUpCommand" Focusable="False" Opacity="0"/></Track.DecreaseRepeatButton>
+        <Track.Thumb>
+         <Thumb>
+          <Thumb.Template>
+           <ControlTemplate TargetType="Thumb">
+            <Border x:Name="ThumbFace" Background="#414852" CornerRadius="2.5" Margin="1,1"/>
+            <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="ThumbFace" Property="Background" Value="#78818B"/></Trigger></ControlTemplate.Triggers>
+           </ControlTemplate>
+          </Thumb.Template>
+         </Thumb>
+        </Track.Thumb>
+        <Track.IncreaseRepeatButton><RepeatButton Command="ScrollBar.PageDownCommand" Focusable="False" Opacity="0"/></Track.IncreaseRepeatButton>
+       </Track>
+      </Grid>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+ </Window.Resources>
+ <Border BorderBrush="#343A44" BorderThickness="1" Background="#101216">
+  <Grid>
+   <Grid.RowDefinitions><RowDefinition Height="44"/><RowDefinition Height="*"/><RowDefinition Height="60"/></Grid.RowDefinitions>
+   <Border Grid.Row="0" Background="#15181D" BorderBrush="#292E36" BorderThickness="0,0,0,1">
+    <Grid Margin="18,0,8,0">
+     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+      <Image x:Name="AppIcon" Width="27" Height="27" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+      <TextBlock Text="Victory Control Center" FontWeight="SemiBold" FontSize="13" Margin="10,0,0,0" VerticalAlignment="Center"/>
+      <TextBlock Text=" / 游戏管理中心" Foreground="#858F9D" FontSize="12" VerticalAlignment="Center" Margin="3,0,0,0"/>
+     </StackPanel>
+     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+      <Button x:Name="Minimize" Style="{StaticResource ChromeButton}" Content="&#xE921;" ToolTip="最小化"/>
+      <Button x:Name="Maximize" Style="{StaticResource ChromeButton}" Content="&#xE922;" ToolTip="最大化 / 还原"/>
+      <Button x:Name="CloseWindow" Style="{StaticResource ChromeButton}" Content="&#xE8BB;" ToolTip="关闭到系统托盘"/>
+     </StackPanel>
+    </Grid>
+   </Border>
+
+   <Grid Grid.Row="1">
+    <Grid.ColumnDefinitions><ColumnDefinition Width="190"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+    <Border Background="#15181D" BorderBrush="#292E36" BorderThickness="0,0,1,0" Padding="14,19,14,14">
+     <Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+      <StackPanel Margin="8,0,0,24">
+       <TextBlock Text="Victory" FontFamily="Segoe UI" FontWeight="Bold" FontSize="26"/>
+       <TextBlock Text="Control Center" Foreground="{StaticResource SunsetAccent}" FontFamily="Segoe UI" FontWeight="Bold" FontSize="17" Margin="0,-5,0,0"/>
+       <TextBlock Text="VCC / 4.1.10" FontSize="10" Foreground="#76828D" FontFamily="Segoe UI" Margin="0,8,0,0"/>
+      </StackPanel>
+      <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel><TextBlock Text="启动中心" Foreground="#77818D" FontSize="11" Margin="9,0,0,10"/><Button x:Name="NavHome" Background="Transparent" BorderBrush="Transparent" Padding="12,11" Margin="0,0,0,5"><Grid Width="146"><Grid.ColumnDefinitions><ColumnDefinition Width="30"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock x:Name="NavHomeIcon" Text="&#xE80F;" FontFamily="Segoe MDL2 Assets" FontSize="16" VerticalAlignment="Center" Foreground="#A0A7B2"/><TextBlock Grid.Column="1" Text="游戏主页" FontWeight="SemiBold" FontSize="13" Foreground="{Binding Foreground,RelativeSource={RelativeSource AncestorType=Button}}"/></Grid></Button>
+<Button x:Name="NavGraphics" Background="Transparent" BorderBrush="Transparent" Padding="12,11" Margin="0,0,0,5"><Grid Width="146"><Grid.ColumnDefinitions><ColumnDefinition Width="30"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock x:Name="NavGraphicsIcon" Text="&#xE7F4;" FontFamily="Segoe MDL2 Assets" FontSize="16" VerticalAlignment="Center" Foreground="#A0A7B2"/><TextBlock Grid.Column="1" Text="画质设置" FontWeight="SemiBold" FontSize="13" Foreground="{Binding Foreground,RelativeSource={RelativeSource AncestorType=Button}}"/></Grid></Button>
+<Button x:Name="NavCache" Background="Transparent" BorderBrush="Transparent" Padding="12,11" Margin="0,0,0,5"><Grid Width="146"><Grid.ColumnDefinitions><ColumnDefinition Width="30"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock x:Name="NavCacheIcon" Text="&#xE7F1;" FontFamily="Segoe MDL2 Assets" FontSize="16" VerticalAlignment="Center" Foreground="#A0A7B2"/><TextBlock Grid.Column="1" Text="着色器缓存" FontWeight="SemiBold" FontSize="13" Foreground="{Binding Foreground,RelativeSource={RelativeSource AncestorType=Button}}"/></Grid></Button>
+<Button x:Name="NavDiagnostics" Background="Transparent" BorderBrush="Transparent" Padding="12,11" Margin="0,0,0,5"><Grid Width="146"><Grid.ColumnDefinitions><ColumnDefinition Width="30"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock x:Name="NavDiagnosticsIcon" Text="&#xE9D9;" FontFamily="Segoe MDL2 Assets" FontSize="16" VerticalAlignment="Center" Foreground="#A0A7B2"/><TextBlock Grid.Column="1" Text="环境诊断" FontWeight="SemiBold" FontSize="13" Foreground="{Binding Foreground,RelativeSource={RelativeSource AncestorType=Button}}"/></Grid></Button>
+<Button x:Name="NavPerformance" Background="Transparent" BorderBrush="Transparent" Padding="12,11" Margin="0,0,0,5"><Grid Width="146"><Grid.ColumnDefinitions><ColumnDefinition Width="30"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock x:Name="NavPerformanceIcon" Text="&#xE9D2;" FontFamily="Segoe MDL2 Assets" FontSize="16" VerticalAlignment="Center" Foreground="#A0A7B2"/><TextBlock Grid.Column="1" Text="性能报告" FontWeight="SemiBold" FontSize="13" Foreground="{Binding Foreground,RelativeSource={RelativeSource AncestorType=Button}}"/></Grid></Button>
+<Button x:Name="NavTasks" Background="Transparent" BorderBrush="Transparent" Padding="12,11" Margin="0,0,0,5"><Grid Width="146"><Grid.ColumnDefinitions><ColumnDefinition Width="30"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock x:Name="NavTasksIcon" Text="&#xE756;" FontFamily="Segoe MDL2 Assets" FontSize="16" VerticalAlignment="Center" Foreground="#A0A7B2"/><TextBlock Grid.Column="1" Text="运行任务" FontWeight="SemiBold" FontSize="13" Foreground="{Binding Foreground,RelativeSource={RelativeSource AncestorType=Button}}"/></Grid></Button>
+<Button x:Name="NavVersion" Background="Transparent" BorderBrush="Transparent" Padding="12,11" Margin="0,0,0,5"><Grid Width="146"><Grid.ColumnDefinitions><ColumnDefinition Width="30"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock x:Name="NavVersionIcon" Text="&#xE895;" FontFamily="Segoe MDL2 Assets" FontSize="16" VerticalAlignment="Center" Foreground="#A0A7B2"/><TextBlock Grid.Column="1" Text="版本与文件" FontWeight="SemiBold" FontSize="13" Foreground="{Binding Foreground,RelativeSource={RelativeSource AncestorType=Button}}"/></Grid></Button></StackPanel></ScrollViewer>
+      <Border Grid.Row="2" Background="#20262D" CornerRadius="8" Padding="11" Margin="0,12,0,0"><StackPanel><TextBlock Text="独立兼容层" FontSize="12" FontWeight="SemiBold"/><TextBlock Text="配置自动保存" FontSize="11" Foreground="#A0A7B2" Margin="0,5,0,0"/></StackPanel></Border>
+     </Grid>
+    </Border>
+    <Grid Grid.Column="1">
+     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+     <Grid Margin="22,18,22,16"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+      <StackPanel><TextBlock x:Name="PageTitle" Text="游戏主页" FontSize="26" FontWeight="Bold"/><StackPanel Orientation="Horizontal" Margin="0,6,0,0"><TextBlock x:Name="PageSubtitle" Text="HOME" FontFamily="Segoe UI" FontSize="11" Foreground="#A0A7B2" VerticalAlignment="Center"/><Border Background="#252B32" CornerRadius="5" Padding="7,3" Margin="10,0,0,0"><TextBlock x:Name="VersionLabel" Text="检测版本中" FontFamily="Segoe UI" FontSize="11" Foreground="#B5BEC9"/></Border></StackPanel></StackPanel>
+      <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"><Button x:Name="UpdateLatest" Content="更新兼容层" Width="112" Height="42" Margin="0,0,9,0" Padding="8,7"/><Button x:Name="LaunchGame" Content="▶  启动游戏" Style="{StaticResource Primary}" Width="142" Height="42" Padding="8,7"/></StackPanel>
+     </Grid>
+     <ScrollViewer x:Name="PageScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+ <ScrollViewer.Template><ControlTemplate TargetType="ScrollViewer">
+  <Grid Background="{TemplateBinding Background}"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+   <ScrollContentPresenter x:Name="PART_ScrollContentPresenter" Grid.Column="0" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" CanContentScroll="{TemplateBinding CanContentScroll}"/>
+   <ScrollBar x:Name="PART_VerticalScrollBar" Grid.Column="1" Style="{StaticResource SlimScrollBar}" Width="7" MinWidth="0" MaxWidth="7" Orientation="Vertical" Maximum="{TemplateBinding ScrollableHeight}" ViewportSize="{TemplateBinding ViewportHeight}" Value="{Binding VerticalOffset,RelativeSource={RelativeSource TemplatedParent},Mode=OneWay}" Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}"/>
+  </Grid>
+ </ControlTemplate></ScrollViewer.Template><Grid Margin="22,0,22,12"><StackPanel x:Name="PageHome" Visibility="Visible">
+<Border x:Name="HomeHero" Background="{StaticResource SunsetHero}" BorderBrush="{StaticResource SunsetHeroBorder}" BorderThickness="1" CornerRadius="12" Padding="22" Margin="0,0,0,13" MinHeight="160">
+ <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="1.65*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="1.45*"/></Grid.ColumnDefinitions>
+ <StackPanel><TextBlock Text="VICTORY  /  CONTROL CENTER" FontSize="11" Foreground="{StaticResource SunsetAccent}" FontFamily="Segoe UI" FontWeight="SemiBold"/>
+ <TextBlock Text="游戏启动中心" FontSize="25" FontWeight="Bold" Margin="0,9,0,7"/>
+ <TextBlock Text="独立兼容层 · 本机画质配置 · 着色器管理" Foreground="#DDC5D1" FontSize="12" TextWrapping="Wrap"/>
+ <TextBlock x:Name="HomeGraphics" Text="正在检测硬件..." FontSize="13" Foreground="#B9EB80" Margin="0,15,0,0" TextWrapping="Wrap"/></StackPanel>
+ <Button x:Name="VideoDemo" Grid.Column="1" Margin="12,0,12,0" Padding="14,10" Width="132" MinHeight="60" VerticalAlignment="Center" Background="#DF2B1934" BorderBrush="#BD7B99" ToolTip="在浏览器打开 B 站视频演示">
+  <StackPanel><StackPanel Orientation="Horizontal" HorizontalAlignment="Center"><Path Data="M 0,0 L 0,12 L 10,6 Z" Fill="{StaticResource SunsetAccent}" Width="10" Height="12" Stretch="Fill" VerticalAlignment="Center" Margin="0,0,8,0"/><TextBlock Text="视频演示" FontWeight="SemiBold" FontSize="14" Foreground="#F3E4ED"/></StackPanel><TextBlock Text="哔哩哔哩 · 观看视频" FontSize="10" Foreground="#C4A9BA" HorizontalAlignment="Center" Margin="0,5,0,0"/></StackPanel>
+ </Button>
+ </Grid>
+</Border>
+<Border Style="{StaticResource CardStyle}" Padding="18"><StackPanel><TextBlock Text="游戏目录" Style="{StaticResource Section}" Margin="0,0,0,12"/><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><Grid><TextBox x:Name="GameDirectory"/><TextBlock x:Name="Placeholder" Text="选择包含游戏主程序的文件夹" IsHitTestVisible="False" Foreground="#687381" Margin="12,0" VerticalAlignment="Center"/></Grid><Button x:Name="Browse" Grid.Column="1" Content="浏览目录" Margin="10,0,0,0" Height="40"/></Grid><TextBlock x:Name="Status" Text="请选择游戏目录" FontSize="12" TextWrapping="Wrap" Margin="0,9,0,0" Foreground="#C6A16D"/></StackPanel></Border>
+<Border Style="{StaticResource CardStyle}" Padding="18"><StackPanel><TextBlock Text="运行状态" Style="{StaticResource Section}" Margin="0,0,0,12"/><TextBlock x:Name="TaskStatus" Text="● 空闲" FontSize="15" FontWeight="SemiBold" Foreground="#A8E05F"/><TextBlock x:Name="CacheStatus" TextWrapping="Wrap" Margin="0,8,0,12" Foreground="#A0A7B2" FontSize="12"/><WrapPanel><Button x:Name="HomeTasks" Content="查看运行任务" Margin="0,0,8,8" Padding="14,9" MinHeight="39" /><Button x:Name="HomeCache" Content="管理着色器" Margin="0,0,8,8" Padding="14,9" MinHeight="39" /><Button x:Name="HomeDiagnostics" Content="环境自检" Margin="0,0,8,8" Padding="14,9" MinHeight="39" /></WrapPanel></StackPanel></Border>
+<Border Style="{StaticResource CardStyle}" Padding="18"><StackPanel><TextBlock Text="快捷操作" Style="{StaticResource Section}" Margin="0,0,0,12"/><WrapPanel><Button x:Name="HomeGraphicsNav" Content="调整画质" Margin="0,0,8,8" Padding="14,9" MinHeight="39" /><Button x:Name="HomePerformance" Content="查看性能报告" Margin="0,0,8,8" Padding="14,9" MinHeight="39" /><Button x:Name="HomeVersion" Content="兼容层与文件" Margin="0,0,8,8" Padding="14,9" MinHeight="39" /></WrapPanel><TextBlock Text="启动器保存游戏路径和画质。更新兼容层不会主动删除旧缓存。" FontSize="12" Foreground="#A0A7B2" Margin="0" TextWrapping="Wrap"/></StackPanel></Border>
+</StackPanel><StackPanel x:Name="PageGraphics" Visibility="Collapsed">
+<Border Style="{StaticResource CardStyle}" Padding="18"><StackPanel><TextBlock Text="画质预设" Style="{StaticResource Section}" Margin="0,0,0,12"/><TextBlock x:Name="HardwarePreset" Text="检测硬件中" FontSize="12" Foreground="#A8E05F" TextWrapping="Wrap" Margin="0,0,0,12"/><UniformGrid Columns="3"><Button x:Name="PresetFast" Content="流畅优先" Margin="0,0,8,8" Padding="14,9" MinHeight="39" /><Button x:Name="PresetBalanced" Content="平衡推荐" Margin="0,0,8,8" Padding="14,9" MinHeight="39" /><Button x:Name="PresetQuality" Content="画质优先" Margin="0,0,8,8" Padding="14,9" MinHeight="39" /></UniformGrid><TextBlock Text="自动推荐偏保守；共享 GPU 内存充足时，可手动尝试更高分辨率和画质，以实际运行效果为准。预算不足或未知时保守推荐。" FontSize="12" Foreground="#A0A7B2" Margin="0,0,0,8" TextWrapping="Wrap"/><WrapPanel><Button x:Name="RestoreDefaults" Content="本机自动推荐" Margin="0,0,8,8" Padding="14,9" MinHeight="39" /><Button x:Name="SavePreset" Content="保存自定义预设" Margin="0,0,8,8" Padding="14,9" MinHeight="39" /><Button x:Name="LoadPreset" Content="载入自定义预设" Margin="0,0,8,8" Padding="14,9" MinHeight="39" /></WrapPanel><TextBlock Text="本机自动推荐会随电脑硬件变化；手动预设及调整将保留。自定义预设不覆盖游戏目录、键鼠和预编译选项。" FontSize="11" Foreground="#A0A7B2" Margin="0" TextWrapping="Wrap"/></StackPanel></Border>
+<Border Style="{StaticResource CardStyle}" Padding="18"><StackPanel><TextBlock Text="详细画质参数" Style="{StaticResource Section}" Margin="0,0,0,12"/><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions><StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,10,12"><TextBlock Text="主机模式" Style="{StaticResource FieldLabel}"/><ComboBox x:Name="ConsoleMode" Height="41"/></StackPanel>
+<StackPanel Grid.Row="0" Grid.Column="1" Margin="10,0,0,12"><TextBlock Text="输出模式" Style="{StaticResource FieldLabel}"/><ComboBox x:Name="Resolution" Height="41"/></StackPanel>
+<StackPanel Grid.Row="1" Grid.Column="0" Margin="0,0,10,12"><TextBlock Text="DLSS 超分辨率（NVIDIA）" Style="{StaticResource FieldLabel}"/><ComboBox x:Name="DlssMode" Height="41"/></StackPanel>
+<StackPanel Grid.Row="1" Grid.Column="1" Margin="10,0,0,12"><TextBlock Text="图形 / 插帧技术" Style="{StaticResource FieldLabel}"/><ComboBox x:Name="FrameType" Height="41"/></StackPanel>
+<StackPanel Grid.Row="2" Grid.Column="0" Margin="0,0,10,12"><TextBlock Text="插帧倍数" Style="{StaticResource FieldLabel}"/><ComboBox x:Name="FrameCount" Height="41"/></StackPanel>
+<StackPanel Grid.Row="2" Grid.Column="1" Margin="10,0,0,12"><TextBlock Text="帧率上限" Style="{StaticResource FieldLabel}"/><ComboBox x:Name="FrameLimit" Height="41"/></StackPanel></Grid><Border Background="#14191D" BorderBrush="#34422C" BorderThickness="1" CornerRadius="7" Padding="12"><StackPanel><TextBlock x:Name="Hint" TextWrapping="Wrap" Foreground="#B2C6A3" FontSize="12"/><TextBlock x:Name="CapabilityWarning" TextWrapping="Wrap" Foreground="#A0A7B2" FontSize="11" Margin="0,7,0,0"/></StackPanel></Border></StackPanel></Border>
+<Border Style="{StaticResource CardStyle}" Padding="18"><StackPanel><TextBlock Text="显卡与离线图形组件" Style="{StaticResource Section}" Margin="0,0,0,10"/><TextBlock x:Name="ComponentsStatus" Text="检测组件中" Foreground="#A8E05F" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,10"/><WrapPanel><Button x:Name="GraphicsComponents" Content="检测 / 下载图形组件" Margin="0,0,8,8" Padding="14,9" MinHeight="39"/><Button x:Name="ExperimentalFsr" Content="PC FSR 实验模式…" Margin="0,0,8,8" Padding="14,9" MinHeight="39"/></WrapPanel><TextBlock Text="RTX 40/50：DLSS 插帧；RTX 20/30：满足显存与内存条件时推荐 DLSS + FSR 3 2X。AMD 默认游戏自身缩放；上游 FSR 3 依赖 DLSS。PC FSR / FSR 4 为实验路径，不默认启用，不保证 AMD 运行成功。" FontSize="12" Foreground="#A0A7B2" TextWrapping="Wrap"/></StackPanel></Border><Border Style="{StaticResource CardStyle}" Padding="18"><StackPanel><TextBlock Text="启动选项" Style="{StaticResource Section}" Margin="0,0,0,12"/><CheckBox x:Name="Preload" Content="启动前预编译着色器" Margin="0,0,0,16"/><CheckBox x:Name="MouseKeyboard" Content="鼠标键盘控制" Margin="0,0,0,10"/><TextBlock Text="游戏内 F1 可调整设置；启动时同步所选画质。游戏控制台统一接入内置任务窗口，组件缺失请先在环境诊断下载。" FontSize="11" Foreground="#A0A7B2" Margin="0" TextWrapping="Wrap"/></StackPanel></Border>
+</StackPanel><StackPanel x:Name="PageCache" Visibility="Collapsed"><Border Style="{StaticResource CardStyle}" Padding="18"><StackPanel><TextBlock Text="着色器预编译" Style="{StaticResource Section}" Margin="0,0,0,12"/><TextBlock Text="提前转换着色器和预热全部已知渲染管线，减少首次进入游戏时的卡顿。编译可以中断后继续，日志中可能出现上游不支持的转换项。" FontSize="13" Foreground="#D7DEE6" Margin="0,0,0,8" TextWrapping="Wrap"/><WrapPanel><Button x:Name="Precompile" Content="全量预编译着色器" Margin="0,0,8,8" Padding="14,9" MinHeight="39" Style="{StaticResource Primary}"/><Button x:Name="ClearShaders" Content="打开缓存管理" Margin="0,0,8,8" Padding="14,9" MinHeight="39" /></WrapPanel></StackPanel></Border><Border Style="{StaticResource CardStyle}" Padding="18"><StackPanel><TextBlock Text="缓存使用说明" Style="{StaticResource Section}" Margin="0,0,0,12"/><TextBlock Text="• 更换分辨率、DLSS 或插帧：一般保留旧缓存，按需补齐。" FontSize="13" Foreground="#D7DEE6" Margin="0,0,0,8" TextWrapping="Wrap"/><TextBlock Text="• 更新兼容层或驱动：部分缓存可能失效，不会由启动器自动删除。" FontSize="13" Foreground="#D7DEE6" Margin="0,0,0,8" TextWrapping="Wrap"/><TextBlock Text="• 清理缓存会删除全部着色器及管线缓存，建议仅在空间不足或怀疑损坏时执行。" FontSize="13" Foreground="#D7DEE6" Margin="0,0,0,8" TextWrapping="Wrap"/><TextBlock Text="缓存管理窗口会读取实际路径、占用大小及预编译记录。" FontSize="12" Foreground="#A0A7B2" Margin="0" TextWrapping="Wrap"/></StackPanel></Border></StackPanel><StackPanel x:Name="PageDiagnostics" Visibility="Collapsed"><Border Style="{StaticResource CardStyle}" Padding="18"><StackPanel><TextBlock Text="硬件和运行环境" Style="{StaticResource Section}" Margin="0,0,0,12"/><TextBlock Text="查看显卡、驱动、内存提交余量、分页文件、游戏主程序和图形组件状态。" FontSize="13" Foreground="#D7DEE6" Margin="0,0,0,8" TextWrapping="Wrap"/><WrapPanel><Button x:Name="EnvironmentCheck" Content="环境自检与闪退诊断" Margin="0,0,8,8" Padding="14,9" MinHeight="39" Style="{StaticResource Primary}"/><Button x:Name="OpenWindowsMemory" Content="虚拟内存设置" Margin="0,0,8,8" Padding="14,9" MinHeight="39" /></WrapPanel><TextBlock Text="检测只读，不自动更改系统。组件下载需要确认。" FontSize="12" Foreground="#A0A7B2" Margin="0" TextWrapping="Wrap"/></StackPanel></Border><Border Style="{StaticResource CardStyle}" Padding="18"><StackPanel><TextBlock Text="日志分析" Style="{StaticResource Section}" Margin="0,0,0,12"/><TextBlock Text="通过实际错误行判断可能的内存分配、图形设备、组件加载或着色器兼容问题。" FontSize="13" Foreground="#D7DEE6" Margin="0,0,0,8" TextWrapping="Wrap"/><TextBlock Text="诊断结果只是排查建议，并不代表确定根因；原始日志不上传。" FontSize="12" Foreground="#A0A7B2" Margin="0" TextWrapping="Wrap"/></StackPanel></Border></StackPanel><StackPanel x:Name="PagePerformance" Visibility="Collapsed"><Border Style="{StaticResource CardStyle}" Padding="18"><StackPanel><TextBlock Text="运行日志" Style="{StaticResource Section}" Margin="0,0,0,12"/><TextBlock x:Name="PerfPath" Text="未选择游戏日志" TextWrapping="Wrap" FontSize="12" Foreground="#A0A7B2" Margin="0,0,0,10"/><ComboBox x:Name="PerfLogs" Height="39" Margin="0,0,0,10"/><WrapPanel><Button x:Name="PerfRefresh" Content="刷新日志" Margin="0,0,8,8" Padding="14,9" MinHeight="39" /><Button x:Name="PerfChoose" Content="选择日志文件" Margin="0,0,8,8" Padding="14,9" MinHeight="39" /><Button x:Name="PerfOpen" Content="打开原始日志" Margin="0,0,8,8" Padding="14,9" MinHeight="39" /><Button x:Name="PerfExport" Content="导出报告" Margin="0,0,8,8" Padding="14,9" MinHeight="39" /></WrapPanel><TextBlock x:Name="PerfStatus" Text="等待分析" TextWrapping="Wrap" Foreground="#A0A7B2" FontSize="12"/></StackPanel></Border><Border Style="{StaticResource CardStyle}" Padding="18"><StackPanel><TextBlock Text="渲染性能" Style="{StaticResource Section}" Margin="0,0,0,12"/><UniformGrid Columns="4"><Border Background="#14171C" BorderBrush="#30353E" BorderThickness="1" CornerRadius="8" Margin="0,0,9,9" Padding="12"><StackPanel><TextBlock Text="渲染帧率中位数" FontSize="11" Foreground="#A0A7B2" Margin="0,0,0,8" TextWrapping="Wrap"/><TextBlock x:Name="PerfMedian" Text="—" FontSize="23" Foreground="#A8E05F" FontWeight="SemiBold" FontFamily="Segoe UI"/></StackPanel></Border>
+<Border Background="#14171C" BorderBrush="#30353E" BorderThickness="1" CornerRadius="8" Margin="0,0,9,9" Padding="12"><StackPanel><TextBlock Text="低 5% 采样帧率" FontSize="11" Foreground="#A0A7B2" Margin="0,0,0,8" TextWrapping="Wrap"/><TextBlock x:Name="PerfLow" Text="—" FontSize="23" Foreground="#A8E05F" FontWeight="SemiBold" FontFamily="Segoe UI"/></StackPanel></Border>
+<Border Background="#14171C" BorderBrush="#30353E" BorderThickness="1" CornerRadius="8" Margin="0,0,9,9" Padding="12"><StackPanel><TextBlock Text="帧时间中位数" FontSize="11" Foreground="#A0A7B2" Margin="0,0,0,8" TextWrapping="Wrap"/><TextBlock x:Name="PerfMs" Text="—" FontSize="23" Foreground="#A8E05F" FontWeight="SemiBold" FontFamily="Segoe UI"/></StackPanel></Border>
+<Border Background="#14171C" BorderBrush="#30353E" BorderThickness="1" CornerRadius="8" Margin="0,0,9,9" Padding="12"><StackPanel><TextBlock Text="低于 10 FPS 的采样" FontSize="11" Foreground="#A0A7B2" Margin="0,0,0,8" TextWrapping="Wrap"/><TextBlock x:Name="PerfStalls" Text="—" FontSize="23" Foreground="#A8E05F" FontWeight="SemiBold" FontFamily="Segoe UI"/></StackPanel></Border></UniformGrid><TextBlock Text="渲染帧率趋势 · 按有效采样顺序" FontSize="12" Foreground="#A0A7B2" Margin="0,4,0,7"/><Border Background="#111419" BorderBrush="#30353E" BorderThickness="1" CornerRadius="8" Padding="9"><Canvas x:Name="PerfGraph" Height="138" ClipToBounds="True"/></Border><TextBlock x:Name="PerfDetail" Text="暂无有效数据。" FontSize="12" Foreground="#B8C3CE" TextWrapping="Wrap" Margin="0,11,0,0"/></StackPanel></Border><Border Style="{StaticResource CardStyle}" Padding="18"><StackPanel><TextBlock Text="超分与插帧验证" Style="{StaticResource Section}" Margin="0,0,0,12"/><TextBlock x:Name="PerfGraphics" Text="暂无运行证据" FontSize="12" Foreground="#B8C3CE" TextWrapping="Wrap"/></StackPanel></Border><Border Style="{StaticResource CardStyle}" Padding="18"><StackPanel><TextBlock Text="显存与 GPU 负载" Style="{StaticResource Section}" Margin="0,0,0,12"/><TextBlock x:Name="PerfResources" Text="暂无资源采样" FontSize="12" Foreground="#B8C3CE" TextWrapping="Wrap"/></StackPanel></Border><Border Style="{StaticResource CardStyle}" Padding="18"><StackPanel><TextBlock Text="统计口径" Style="{StaticResource Section}" Margin="0,0,0,12"/><TextBlock Text="沿用上游 frame times 日志中的中位帧时间换算渲染 FPS；过滤少于 8 ms 的采样以减少菜单/加载干扰。低 5% 为采样分位数，不是逐帧 1% Low。区分启动请求、驱动呈现计数和实际运行证据。驱动计数速率不是屏幕实测 FPS；缺少数据不估算。DXGI 预算与全卡显存容量不同。" FontSize="12" Foreground="#A0A7B2" Margin="0" TextWrapping="Wrap"/></StackPanel></Border></StackPanel><StackPanel x:Name="PageTasks" Visibility="Collapsed"><Border Style="{StaticResource CardStyle}" Padding="18"><StackPanel><TextBlock Text="运行与进程管理" Style="{StaticResource Section}" Margin="0,0,0,12"/><TextBlock x:Name="TasksSummary" Text="暂无任务" FontSize="18" Foreground="#A8E05F" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,10"/><TextBlock Text="实时检测 VIctory 和游戏进程；可查看 PID、实际路径、命令和编译日志。结束所选进程前会二次确认。" FontSize="13" Foreground="#D7DEE6" Margin="0,0,0,8" TextWrapping="Wrap"/><WrapPanel><Button x:Name="TaskManager" Content="打开任务管理 / 日志" Margin="0,0,8,8" Padding="14,9" MinHeight="39" Style="{StaticResource Primary}"/><Button x:Name="OpenTaskLogs" Content="启动器日志目录" Margin="0,0,8,8" Padding="14,9" MinHeight="39" /><Button x:Name="OpenGameLogs" Content="游戏日志目录" Margin="0,0,8,8" Padding="14,9" MinHeight="39" /></WrapPanel></StackPanel></Border><Border Style="{StaticResource CardStyle}" Padding="18"><StackPanel><TextBlock Text="日志保留" Style="{StaticResource Section}" Margin="0,0,0,12"/><TextBlock Text="自动保留最新 10 份启动器任务日志及最新 10 份 GPU 采样，超出时替换最旧的记录。上游原始游戏日志不受影响。" FontSize="13" Foreground="#D7DEE6" TextWrapping="Wrap"/></StackPanel></Border><Border Style="{StaticResource CardStyle}" Padding="18"><StackPanel><TextBlock Text="运行保护" Style="{StaticResource Section}" Margin="0,0,0,12"/><TextBlock Text="正在预编译、游戏或更新时，禁止重复启动。游戏退出后自动恢复启动按钮；残留进程可在任务管理中查看和手动结束。" FontSize="12" Foreground="#A0A7B2" Margin="0" TextWrapping="Wrap"/></StackPanel></Border></StackPanel><StackPanel x:Name="PageVersion" Visibility="Collapsed"><Border Style="{StaticResource CardStyle}" Padding="18"><StackPanel><TextBlock Text="VCC 程序更新" Style="{StaticResource Section}" Margin="0,0,0,12"/><TextBlock x:Name="VccVersion" Text="当前 VCC 版本" FontSize="13" Foreground="#A8E05F" Margin="0,0,0,8"/><TextBlock Text="仅从自己的 VCC GitHub Releases 更新启动器 EXE；保留游戏路径、设置、victory.exe、DLSS/FSR 组件和缓存。首次填写可信 VCC 仓库，后续自动记住。" FontSize="13" Foreground="#D7DEE6" TextWrapping="Wrap" Margin="0,0,0,10"/><TextBox x:Name="VccRepo" Height="36" VerticalContentAlignment="Center" ToolTip="https://github.com/作者/仓库（VCC 项目，不是 VIctory 上游仓库）" Margin="0,0,0,10"/><WrapPanel><Button x:Name="UpdateVcc" Content="检查并更新 VCC" Margin="0,0,8,8" Padding="14,9" MinHeight="39"/><Button x:Name="CancelVccUpdate" Content="取消更新" IsEnabled="False" Margin="0,0,8,8" Padding="14,9" MinHeight="39"/><Button x:Name="VccReleases" Content="VCC 发布页" Margin="0,0,8,8" Padding="14,9" MinHeight="39"/></WrapPanel><TextBlock x:Name="VccUpdateStatus" Text="只读取正式发布，校验 SHA-256 后自动重启；请先退出游戏及其他任务。" FontSize="12" Foreground="#B8C3CE" TextWrapping="Wrap"/></StackPanel></Border><Border Style="{StaticResource CardStyle}" Padding="18"><StackPanel><TextBlock Text="兼容层版本管理" Style="{StaticResource Section}" Margin="0,0,0,12"/><TextBlock x:Name="VerifyBadge" Text="兼容层待验证" FontSize="13" Foreground="#A8E05F" Margin="0,0,0,12"/><TextBlock Text="顶部「更新兼容层」仅更新上游 victory.exe，并校验 SHA-256。也可自行下载 victory.exe，替换同目录文件。" FontSize="13" Foreground="#D7DEE6" Margin="0,0,0,8" TextWrapping="Wrap"/><WrapPanel><Button x:Name="GitHub" Content="GitHub 最新发布" Margin="0,0,8,8" Padding="14,9" MinHeight="39" /><Button x:Name="SelectRelease" Content="选择历史版本" Margin="0,0,8,8" Padding="14,9" MinHeight="39"/><Button x:Name="RollbackVersion" Content="回退上一版本" Margin="0,0,8,8" Padding="14,9" MinHeight="39"/><Button x:Name="HistoryReleases" Content="发布记录网页" Margin="0,0,8,8" Padding="14,9" MinHeight="39" /><Button x:Name="ProgramFolder" Content="打开程序目录" Margin="0,0,8,8" Padding="14,9" MinHeight="39" /></WrapPanel><TextBlock x:Name="UpdateProgress" Text="更新前请退出游戏与编译；自动保留一个可回退版本。" Foreground="#B8C3CE" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,8"/><Button x:Name="CancelUpdate" Content="取消下载 / 查询" HorizontalAlignment="Left" Margin="0,0,0,8" Padding="12,7" IsEnabled="False"/><TextBlock x:Name="CapabilityStatus" Text="参数能力待检测" Foreground="#A8E05F" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,8"/><Button x:Name="CheckCapabilities" Content="重新检测参数能力" HorizontalAlignment="Left" Padding="12,7" Margin="0,0,0,8"/><TextBlock Text="历史版本仅显示可校验的正式发布。原始发布说明随版本显示。手动替换后先检查参数，不擅自修改游戏设置。" FontSize="12" Foreground="#A0A7B2" Margin="0" TextWrapping="Wrap"/></StackPanel></Border><Border Style="{StaticResource CardStyle}" Padding="18"><StackPanel><TextBlock Text="配置与存档" Style="{StaticResource Section}" Margin="0,0,0,12"/><TextBlock Text="游戏路径和画质保存在启动器自己的 launcher-settings.json；兼容层数据与存档独立。" FontSize="13" Foreground="#D7DEE6" Margin="0,0,0,8" TextWrapping="Wrap"/><WrapPanel><Button x:Name="OpenDataFolder" Content="打开配置与存档" Margin="0,0,8,8" Padding="14,9" MinHeight="39" /><Button x:Name="ExportSettings" Content="导出配置" Margin="0,0,8,8" Padding="14,9" MinHeight="39"/><Button x:Name="ImportSettings" Content="导入配置" Margin="0,0,8,8" Padding="14,9" MinHeight="39"/><Button x:Name="OpenPrefs" Content="查看启动器配置" Margin="0,0,8,8" Padding="14,9" MinHeight="39" /></WrapPanel><TextBlock Text="不要在运行过程中直接替换存档。当前只提供目录访问，不自动导入、恢复或删除存档。" FontSize="12" Foreground="#A0A7B2" Margin="0" TextWrapping="Wrap"/></StackPanel></Border></StackPanel></Grid></ScrollViewer>
+    </Grid>
+   </Grid>
+
+   <Border Grid.Row="2" Background="#15181D" BorderBrush="#292E36" BorderThickness="0,1,0,0">
+    <Grid Margin="24,0">
+     <Grid.RowDefinitions><RowDefinition Height="29"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+      <Border Background="#272D35" CornerRadius="4" Padding="6,3"><TextBlock Text="F1" FontSize="11"/></Border>
+      <TextBlock Text=" 设置" FontSize="11" Foreground="#A0A7B2" VerticalAlignment="Center" Margin="0,0,13,0"/>
+      <Border Background="#272D35" CornerRadius="4" Padding="6,3"><TextBlock Text="F3" FontSize="11"/></Border>
+      <TextBlock Text=" 性能监控" FontSize="11" Foreground="#A0A7B2" VerticalAlignment="Center" Margin="0,0,13,0"/>
+      <Border Background="#272D35" CornerRadius="4" Padding="6,3"><TextBlock Text="Alt+Enter" FontSize="11"/></Border>
+      <TextBlock Text=" 无边框全屏" FontSize="11" Foreground="#A0A7B2" VerticalAlignment="Center"/>
+     </StackPanel>
+     <TextBlock Text="UI 4.1.10  /  独立启动器" Foreground="#828C99" FontSize="11" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+     <Grid Grid.Row="1" VerticalAlignment="Stretch" Margin="0,0,0,5">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+      <TextBlock x:Name="HardwareStatus" Text="● 正在检测本机硬件" Foreground="#A8E05F" FontSize="11" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+      <Button x:Name="HardwareInfo" Grid.Column="1" Content="硬件详情" Height="25" Padding="9,2" Margin="12,0,0,0" FontSize="11"/>
+     </Grid>
+    </Grid>
+   </Border>
+  </Grid>
+ </Border>
+</Window>

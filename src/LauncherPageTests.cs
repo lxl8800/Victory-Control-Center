@@ -1,0 +1,226 @@
+#if VCC_PAGE_TESTS
+using System;
+using System.IO;
+using System.Diagnostics;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+
+sealed partial class LauncherWindow {
+    static void Check(bool condition,string name){if(!condition)throw new InvalidOperationException(name);}
+    void Click(string name){var b=Find<Button>(name);Check(b.IsEnabled,"Disabled: "+name);b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));}
+    static void Snapshot(FrameworkElement element,string file){
+        element.UpdateLayout();
+        var bmp=new RenderTargetBitmap((int)Math.Ceiling(element.ActualWidth),(int)Math.Ceiling(element.ActualHeight),96,96,PixelFormats.Pbgra32);
+        bmp.Render(element);var enc=new PngBitmapEncoder();enc.Frames.Add(BitmapFrame.Create(bmp));
+        using(var fs=File.Create(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,file)))enc.Save(fs);
+    }
+    static T FindChild<T>(DependencyObject root,Func<T,bool> match) where T:DependencyObject{
+        var item=root as T;if(item!=null&&match(item))return item;
+        for(int i=0;i<VisualTreeHelper.GetChildrenCount(root);i++){
+            var child=FindChild<T>(VisualTreeHelper.GetChild(root,i),match);if(child!=null)return child;
+        }
+        return null;
+    }
+    void WaitFor(Func<bool> done,string label){
+        var clock=Stopwatch.StartNew();
+        while(!done()&&clock.ElapsedMilliseconds<8000){
+            window.Dispatcher.Invoke(DispatcherPriority.Background,new Action(delegate{}));
+            System.Threading.Thread.Sleep(25);
+        }
+        Check(done(),label+" timeout");
+    }
+    void TestPages(List<string> results){
+        Check(!String.IsNullOrEmpty(Program.TestState),"Use src/Test.ps1 -WithVictory for isolated page tests");
+        string root=Program.TestState;Directory.CreateDirectory(root);
+        var original=CapturePreferences();
+        var fixture=Path.Combine(root,"test-game");Directory.CreateDirectory(fixture);
+        var gameFile=Path.Combine(fixture,Program.GameName);
+        File.WriteAllText(gameFile,"TEST FIXTURE — not a game executable");
+        var view=(FrameworkElement)window.Content;
+        var shortcuts=new[]{"","HomeGraphicsNav","HomeCache","HomeDiagnostics","HomePerformance","HomeTasks","HomeVersion"};
+        for(int i=0;i<pageNames.Length;i++){
+            Click("Nav"+pageNames[i]);window.UpdateLayout();
+            for(int j=0;j<pageNames.Length;j++)Check(Find<FrameworkElement>("Page"+pageNames[j]).Visibility==(i==j?Visibility.Visible:Visibility.Collapsed),"Navigation "+i+"/"+j);
+            Check(Find<TextBlock>("PageTitle").Text==pageTitles[i],"Page title "+i);
+            for(int j=0;j<pageNames.Length;j++){
+                var glyph=Find<TextBlock>("Nav"+pageNames[j]+"Icon");
+                Check(j==i?glyph.Foreground is LinearGradientBrush:glyph.Foreground is SolidColorBrush,"Sunset navigation "+i+"/"+j);
+            }
+            Snapshot(view,"page-"+pageNames[i]+".png");
+            if(i>0){Click("NavHome");Click(shortcuts[i]);Check(Find<TextBlock>("PageTitle").Text==pageTitles[i],"Home shortcut "+i);}
+        }
+        Click("NavHome");game.Text="";Check(!launch.IsEnabled&&!precompile.IsEnabled&&placeholder.Visibility==Visibility.Visible,"Missing game guard");
+        game.Text=fixture;Check(launch.IsEnabled&&precompile.IsEnabled&&placeholder.Visibility==Visibility.Collapsed,"Game directory state");
+        Check(VideoDemoUrl=="https://www.bilibili.com/video/BV1D81uzkEut/"&&Find<Button>("VideoDemo").IsEnabled,"Video demo URL");
+        results.Add("PASS HOME: seven navigation buttons, six home shortcuts, missing/selected game path, launch protection, video URL.");
+        Check(Find<Border>("HomeHero").Background is DrawingBrush&&window.FindName("HeroIcon")==null,"Illustrated hero with no large icon");
+        var themeArt=new FormatConvertedBitmap((BitmapSource)window.Icon,PixelFormats.Bgra32,null,0);
+        var corner=new byte[4];var glass=new byte[4];
+        themeArt.CopyPixels(new Int32Rect(0,0,1,1),corner,4,0);
+        themeArt.CopyPixels(new Int32Rect(128,128,1,1),glass,4,0);
+        Check(corner[3]==0&&glass[3]>0&&glass[3]<255,"Transparent glass icon");
+        var scroll=Find<ScrollViewer>("PageScroll");scroll.ApplyTemplate();
+        var bar=(System.Windows.Controls.Primitives.ScrollBar)scroll.Template.FindName("PART_VerticalScrollBar",scroll);
+        window.UpdateLayout();Check(bar!=null&&bar.Width==7&&bar.ActualWidth<=7.01,"Slim scrollbar actual width "+(bar==null?-1:bar.ActualWidth));if(scroll.ScrollableHeight>0){scroll.ScrollToEnd();window.UpdateLayout();Check(scroll.VerticalOffset>0,"Scrollbar scroll to end");scroll.ScrollToTop();window.UpdateLayout();Check(scroll.VerticalOffset<0.01,"Scrollbar scroll to top");}
+        results.Add("PASS THEME: embedded illustration, removed large hero icon, semi-transparent glass icon, slim scrollbar.");
+        Click("NavGraphics");preload.IsChecked=true;mnk.IsChecked=true;
+        Click("PresetFast");var p=CapturePreferences();
+        Check(p.ConsoleMode=="series-s"&&p.Dlss=="performance"&&p.FrameCount==2&&p.GameDirectory==fixture&&p.Preload&&p.MouseKeyboard,"Fast preset retains paths");
+        Click("PresetBalanced");p=CapturePreferences();Check(p.ConsoleMode=="series-x"&&p.Dlss=="performance"&&p.FrameCount==2,"Balanced preset");
+        Click("PresetQuality");p=CapturePreferences();Check(p.ConsoleMode=="series-x"&&p.Dlss=="balanced"&&p.FrameCount==2,"Quality preset");
+        string custom=Path.Combine(root,"custom-preset.json");SaveGraphicsPreset(custom);
+        Click("PresetFast");Check(LoadGraphicsPreset(custom),"Load custom preset");
+        p=CapturePreferences();Check(p.ConsoleMode=="series-x"&&p.Dlss=="balanced"&&p.GameDirectory==fixture&&p.Preload&&p.MouseKeyboard,"Custom preset roundtrip");
+        hardware.Gpu.SharedBudgetKnown=false;Click("RestoreDefaults");Check(CapturePreferences().ConsoleMode=="series-s","Shared budget fallback");
+        hardware.Gpu.SharedBudgetKnown=true;Click("RestoreDefaults");
+        Check(CapturePreferences().ConsoleMode=="series-x"&&CapturePreferences().AutoGraphics,"Auto profile");
+        results.Add("PASS GRAPHICS: three actual preset buttons, custom preset serialization/restore, auto/manual, budget fallback, controls retained.");
+        Click("NavCache");
+        var cache=CacheScan.Read(fixture,binary);
+        Check(cache.Location.Known&&cache.Shaders!=null&&cache.Pipelines!=null,"Actual isolated config/cache query");
+        var untrusted=CacheLocation.Resolve(fixture,new VictoryBinary{Usable=true,Hash=new string('a',64)});
+        Check(!untrusted.Known,"Untrusted cache query");
+        Check(CacheHistory.Test(),"Cache history and size fixtures");
+        results.Add("PASS CACHE: real config lookup, cache size/history fixtures, untrusted executable guard.");
+        Click("NavDiagnostics");
+        var env=EnvironmentReport.Read(fixture,binary,hardware,CapturePreferences());
+        Check(env.Items.Exists(x=>x.Name=="AMD FSR 3"&&x.Status=="无需安装"&&!x.Details.Contains("缺少")),"Unused FSR diagnosis on DLSS RTX");
+        Check(Find<TextBlock>("ComponentsStatus").Text.Contains("FSR 3： 无需安装"),"Graphics page unused FSR status");
+        var fsr=CapturePreferences();fsr.FrameType="fsr";fsr.FrameCount=2;
+        var otherEnv=EnvironmentReport.Read(fixture,binary,hardware,fsr);
+        Check(otherEnv.Items.Exists(x=>x.Name=="AMD FSR 3"&&x.Status!="无需安装"),"Explicit FSR must be checked");
+        Check(env.Items.Count>=10&&env.Items.Exists(x=>x.Name=="共享 GPU 内存预算"),"Environment report");
+        Directory.CreateDirectory(RuntimeManager.GameLogs);Directory.CreateDirectory(RuntimeManager.LogDirectory);
+        string old=Path.Combine(RuntimeManager.GameLogs,"old-fixture.log"),newest=Path.Combine(RuntimeManager.LogDirectory,"new-fixture.log");
+        File.WriteAllText(old,"old");File.SetLastWriteTimeUtc(old,DateTime.UtcNow.AddMinutes(-5));
+        File.WriteAllText(newest,"WARN Exceeded VRAM budget");Check(LogDiagnosis.Latest()==newest&&LogDiagnosis.Analyze(newest).Summary.Contains("显存超预算"),"Newest log across folders");
+        results.Add("PASS DIAGNOSTICS: live environment, shared memory, latest log selection, VRAM warning, settings-aware optional components.");
+        Click("NavPerformance");
+        string sample=Path.Combine(RuntimeManager.GameLogs,"victory-nvidia-play-20261130-080000-999.log");
+        File.WriteAllText(sample,"VICTORY_MENU_CONSOLE=series-x VICTORY_MENU_FG_TYPE=dlss VICTORY_MENU_FRAMEGEN=2\nframe times: 30 frames, median 33.333 ms\nframe times: 24 frames, median 41.667 ms\nDLSS Frame Generation: 12 presents with it on, 0 off, 24 frames shown by it (status 0x0)\nWARN Exceeded VRAM budget");
+        Click("PerfRefresh");WaitFor(delegate{return !perfLoading;},"Performance refresh");
+        Check(perfReport!=null&&perfReport.Path==sample&&perfReport.Samples==2&&perfReport.ExtraFrameIntervals==1&&perfReport.VramWarnings==1,"Performance log list and parse");
+        Check(Find<Button>("PerfOpen").IsEnabled&&Find<Button>("PerfExport").IsEnabled,"Performance actions");
+        string exported=Path.Combine(root,"report.txt");WritePerfReport(exported,perfReport);
+        Check(File.ReadAllText(exported).Contains("显存超预算")&&File.ReadAllText(exported).Contains("DLSS"),"Performance export");
+        DisplayPerf(PerformanceReport.Read(Path.Combine(root,"absent.log")));Check(!Find<Button>("PerfExport").IsEnabled&&!Find<Button>("PerfOpen").IsEnabled,"Missing performance log");
+        DisplayPerf(PerformanceReport.Read(sample));window.UpdateLayout();DrawPerf();Check(Find<Canvas>("PerfGraph").Children.Count>0,"Performance graph");
+        Snapshot(view,"page-Performance.png");
+        results.Add("PASS PERFORMANCE: actual refresh button, log selection/read, counters, graph, export core, missing log guard.");
+        Click("NavTasks");Click("TaskManager");
+        runtime.StartTestConsole();Check(runtime.OwnActive&&runtime.CanInput&&!launch.IsEnabled&&!update.IsEnabled&&!precompile.IsEnabled,"Task busy protection");
+        var taskView=(TaskWindow)window.OwnedWindows[0];taskView.UpdateLayout();
+        taskView.Close();Check(runtime.OwnActive&&!taskView.IsVisible,"Hide task without stopping process");
+        runtime.Show();taskView.UpdateLayout();
+        var entry=FindChild<TextBox>(taskView,x=>x.MaxLength==256);
+        var send=FindChild<Button>(taskView,x=>Convert.ToString(x.Content)=="发送 / 回车");
+        Check(entry!=null&&send!=null&&send.IsEnabled,"Task console input controls");
+        entry.Text="VCC";send.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        WaitFor(delegate{return !runtime.OwnActive;},"Task exit");
+        string taskLog=File.ReadAllText(runtime.CurrentLog);
+        Check(runtime.WasSuccessful&&taskLog.Contains("Input?")&&taskLog.Contains("RECEIVED=VCC")&&taskLog.Contains("STDERR")&&taskLog.Contains("进程退出码 0"),"Task console real capture");
+        Check(launch.IsEnabled&&update.IsEnabled&&!runtime.CanInput,"Task finished state");Snapshot((FrameworkElement)taskView.Content,"task-preview.png");taskView.Close();
+        results.Add("PASS TASKS: actual RuntimeManager child process, stdin/stdout/stderr, hide/reopen, exit code, busy guards.");
+        Click("NavVersion");
+        var c=VictoryCapabilities.Detect(binary);Check(c.Known&&c.PlayProblem(new LauncherPreferences())==""&&c.CommandProblem("preload",true)=="","Real CLI help");
+        capabilities=c;RefreshCapabilityUi();RefreshState();
+        Check(Find<TextBlock>("CapabilityStatus").Text.Contains("已读取")&&Find<Button>("SelectRelease").IsEnabled&&!Find<Button>("CancelUpdate").IsEnabled,"Version action state");
+        Check(Find<Button>("UpdateVcc").IsEnabled&&Find<TextBlock>("VccVersion").Text.Contains(VccUpdater.CurrentVersion),"VCC update entry");
+        var vccWorker=new BackgroundWorker{WorkerSupportsCancellation=true};VccState(vccWorker,"test");Check(Find<Button>("CancelVccUpdate").IsEnabled&&!Find<Button>("CancelUpdate").IsEnabled&&!Find<Button>("UpdateVcc").IsEnabled,"VCC update cancellation state");Click("CancelVccUpdate");Check(vccWorker.CancellationPending,"VCC update cancellation");VccState(null,"test complete");
+        var worker=new BackgroundWorker{WorkerSupportsCancellation=true};SetUpdateState(worker,"test");
+        Check(Find<Button>("CancelUpdate").IsEnabled&&!Find<Button>("SelectRelease").IsEnabled&&!Find<Button>("UpdateVcc").IsEnabled&&!Find<TextBox>("VccRepo").IsEnabled&&!launch.IsEnabled,"Update protection");
+        Click("CancelUpdate");Check(worker.CancellationPending,"Cancel handler");SetUpdateState(null,"test complete");
+        string cfg=Path.Combine(root,"export.json");WriteExportedSettings(cfg);var saved=LauncherPreferences.Load(cfg);
+        Check(saved.GameDirectory==fixture&&saved.Preload&&saved.MouseKeyboard,"Export settings");
+        Click("NavGraphics");Click("PresetFast");ApplyImportedSettings(saved);
+        Check(CapturePreferences().ConsoleMode==saved.ConsoleMode&&CapturePreferences().Dlss==saved.Dlss&&CapturePreferences().GameDirectory==fixture,"Import settings");
+        results.Add("PASS VERSION: real CLI help, action enable/disable, actual cancel handler, export/import core; updater fixture tested separately.");
+        ApplyAndRefresh(original);Navigate(0);
+        TestTray(results);
+    }
+    void TestTray(List<string> results){
+        InitTray();Check(tray!=null&&tray.Visible,"Tray icon");
+        Click("CloseWindow");WaitFor(delegate{return !window.IsVisible;},"Chrome close to tray");
+        trayOpen.PerformClick();WaitFor(delegate{return window.IsVisible;},"Tray reopen");
+        runtime.StartTestConsole();Check(runtime.OwnActive,"Tray running task fixture");
+        var targets=runtime.ExitTargets(GameFile());Check(targets.Count==1&&targets[0].StillSame(),"Tray exit identity");
+        window.Close();WaitFor(delegate{return !window.IsVisible;},"System close to tray");
+        Check(runtime.OwnActive&&tray.Visible,"Closing keeps game and tray alive");
+        bool prompted=false,finished=false;
+        testConfirmTrayExit=delegate(string text){prompted=text.Contains("正在运行")&&text.Contains("未保存");return false;};
+        testTrayExitReady=delegate{finished=true;};
+        trayExit.PerformClick();WaitFor(delegate{return prompted&&!exitPending;},"Tray cancel confirmation");
+        Check(runtime.OwnActive&&targets[0].StillSame()&&!finished,"Cancel leaves task running");
+        testConfirmTrayExit=delegate{return true;};
+        trayExit.PerformClick();WaitFor(delegate{return finished;},"Confirmed exit stops task");
+        Check(!runtime.OwnActive&&!targets[0].StillSame()&&File.ReadAllText(runtime.CurrentLog).Contains("进程退出码"),"Tray exit stops task and flushes log");
+        finished=false;trayExit.PerformClick();WaitFor(delegate{return finished;},"Idle tray exit");
+        testConfirmTrayExit=null;testTrayExitReady=null;DisposeTray();RestoreFromTray();
+        results.Add("PASS TRAY: actual close button and system close, restore, running task confirmation/cancel, confirmed process-tree termination and log flush, idle exit.");
+    }
+    int RunPageTests(){
+        var app=new Application();
+        {
+            window.Loaded+=delegate{
+                window.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(delegate{
+                    try{
+                        var results=new List<string>();
+                        window.UpdateLayout();
+                        if(console.Items.Count!=2||dlss.Items.Count!=6||framegen.Items.Count!=6||!binary.Usable||window.Icon==null||((BitmapSource)window.Icon).PixelWidth!=256||Find<Image>("AppIcon").Source==null||update==null||precompile==null)throw new Exception("UI initial state");
+                        console.SelectedIndex=1;dlss.SelectedIndex=4;
+                        if(res.IsEnabled||dlss.SelectedIndex!=0)throw new Exception("Series S validation");
+                        fgType.SelectedIndex=2;framegen.SelectedIndex=5;if(framegen.SelectedIndex!=1)throw new Exception("FSR validation");
+                        dlss.SelectedIndex=5;if(framegen.IsEnabled||framegen.SelectedIndex!=0)throw new Exception("DLSS off validation");
+                        Defaults();var p=CapturePreferences();
+                        if(p.ConsoleMode!="series-x"||p.Dlss!="performance"||p.FrameType!="dlss"||p.FrameCount!=2||p.Fps!="1000"||p.Preload||!p.AutoGraphics)throw new Exception("Laptop preset");
+                        if(!hardwareStatus.Text.Contains("4070")||!hardwarePreset.Text.Contains("1440P"))throw new Exception("Hardware status");
+                        ApplyPreset(0);p=CapturePreferences();if(p.ConsoleMode!="series-s"||p.Dlss!="performance"||p.FrameCount!=2)throw new Exception("Fast preset");
+                        ApplyPreset(2);p=CapturePreferences();if(p.ConsoleMode!="series-x"||p.Dlss!="balanced"||p.FrameCount!=2)throw new Exception("Quality preset");
+                        hardware.Gpu.SharedBudgetKnown=false;Defaults();if(CapturePreferences().ConsoleMode!="series-s"||!hardwarePreset.Text.Contains("1080P"))throw new Exception("Shared budget fallback");
+                        hardware.Gpu.SharedBudgetKnown=true;Defaults();
+                        if(Find<Button>("VideoDemo")==null||VideoDemoUrl!="https://www.bilibili.com/video/BV1D81uzkEut/")throw new Exception("Video link");
+                        console.SelectedIndex=0;res.SelectedIndex=2;console.SelectedIndex=1;if(res.SelectedIndex!=3||seriesXRes!=2)throw new Exception("Series S output validation");
+                        console.SelectedIndex=0;if(res.SelectedIndex!=2||res.Items.Count!=3)throw new Exception("Series X resolution restore");
+                        hardware=new HardwareProfile{Gpu=new GraphicsAdapter{Name="AMD Radeon RX 7800 XT",Vendor=0x1002,MemoryKnown=true,Dedicated=16*HardwareProfile.GB},Ram=32*HardwareProfile.GB};Defaults();
+                        if(CapturePreferences().Dlss!="off"||CapturePreferences().FrameCount!=0||CapturePreferences().ConsoleMode!="series-x"||!hardwareStatus.Text.Contains("7800"))throw new Exception("AMD preset");
+                        EnableExperimentalFsr();if(CapturePreferences().FrameType!="fsr4"||CapturePreferences().FrameCount!=0||!framegen.IsEnabled||dlss.IsEnabled)throw new Exception("Experimental FSR");
+                        framegen.SelectedIndex=5;if(CapturePreferences().FrameCount!=2||!CapturePreferences().Arguments("test.exe").Contains("--dlss off --fg-type fsr4"))throw new Exception("Experimental FSR arguments");
+                        Defaults();if(CapturePreferences().FrameType=="fsr4"||CapturePreferences().FrameCount!=0)throw new Exception("Restore safe AMD preset");
+                        hardware=new HardwareProfile{Gpu=new GraphicsAdapter{Name="NVIDIA GeForce RTX 4070 Laptop GPU",Vendor=0x10de,MemoryKnown=true,Dedicated=8*HardwareProfile.GB,Shared=16*HardwareProfile.GB,LocalBudgetKnown=true,LocalBudget=7*HardwareProfile.GB,SharedBudgetKnown=true,SharedBudget=15*HardwareProfile.GB},Ram=32*HardwareProfile.GB,AvailableRam=20*HardwareProfile.GB};Defaults();window.UpdateLayout();
+                        if(taskStatus==null||cacheStatus==null||runtime==null)throw new Exception("Runtime controls missing");
+                        runtime.Show();
+                        var taskView=window.OwnedWindows[0];taskView.UpdateLayout();
+                        var taskElement=(FrameworkElement)taskView.Content;
+                        if(taskElement.ActualHeight<200||taskElement.ActualWidth<300)throw new Exception("Task view layout");
+                        Snapshot(taskElement,"task-preview.png");taskView.Close();
+                        var cacheView=new CacheWindow(window,delegate{return "";},delegate{return binary;},delegate{return false;},delegate{},delegate{},true);cacheView.Show();cacheView.UpdateLayout();
+                        var cacheElement=(FrameworkElement)cacheView.Content;
+                        Snapshot(cacheElement,"cache-preview.png");cacheView.Close();
+                        var diagnosticView=new DiagnosticWindow(window,delegate{return "";},delegate{return binary;},delegate{return HardwareProfile.Detect();},delegate{return false;},delegate(string cmd){},true,CapturePreferences);diagnosticView.Show();diagnosticView.UpdateLayout();
+                        var diagnosticElement=(FrameworkElement)diagnosticView.Content;
+                        Snapshot(diagnosticElement,"diagnostic-preview.png");diagnosticView.Close();
+                        Defaults();Navigate(4);DisplayPerf(new PerformanceReport{Samples=4,Median=30,Low=12,Average=28,FrameMs=33.3,Stalls=1,Graph=new List<double>{12,30,24,36}});
+                        window.UpdateLayout();DrawPerf();window.UpdateLayout();
+                        if(Find<TextBlock>("PerfMedian").Text!="30.0 FPS"||Find<Canvas>("PerfGraph").Children.Count==0||!Find<TextBlock>("PerfGraphics").Text.Contains("插帧运行")||!Find<TextBlock>("PerfResources").Text.Contains("显存"))throw new Exception("Performance page");
+                        Snapshot((FrameworkElement)window.Content,"performance-preview.png");
+                        TestPages(results);
+                        Navigate(0);window.UpdateLayout();
+                        if(!ModernDialog.Test(window,Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"dialog-preview.png")))throw new Exception("Dialog cancel default");
+                        var element=(FrameworkElement)window.Content;
+                        Snapshot(element,"launcher-preview.png");
+                        File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"ui-test.txt"),String.Join("\n",results.ToArray())+"\nPASS: graphics parameter constraints, AMD/experimental presets, dialog cancellation, all page renders. Window "+element.ActualWidth+"x"+element.ActualHeight,Program.UTF8);
+                        InitTray();Check(tray!=null&&tray.Visible,"Final tray");trayExit.PerformClick();
+                    }catch(Exception e){File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"ui-test.txt"),e.ToString());app.Shutdown(4);}
+                }));
+            };
+        }
+        return app.Run(window);
+    }
+}
+
+#endif

@@ -1,0 +1,118 @@
+using System;
+using System.IO;
+using System.Text;
+
+using System.Diagnostics;
+
+using System.Collections.Generic;
+using System.Security.Cryptography;
+
+[assembly: System.Reflection.AssemblyTitle("Victory Control Center")]
+[assembly: System.Reflection.AssemblyProduct("Victory Control Center")]
+[assembly: System.Reflection.AssemblyVersion("4.1.10.0")]
+[assembly: System.Reflection.AssemblyFileVersion("4.1.10.0")]
+
+static class Program {
+    internal const string Release = "v2026.11.29.05";
+    internal const string ExpectedHash = "80612b22a3cb76503a361caf241afd54d110c64ffc2a6e0efd9b7edb30415a3f";
+    internal const string GameName = "game_scarlett_master.exe";
+    internal static readonly string Exe = Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"victory.exe");
+    internal static string Home {
+        get { string p=Environment.GetEnvironmentVariable("VICTORY_HOME"); return !String.IsNullOrWhiteSpace(p) && Path.IsPathRooted(p) ? p : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"victory"); }
+    }
+    internal static string MenuPath { get { return Path.Combine(Home,"victory-settings.txt"); } }
+    internal static string TestState="";
+    internal static string ShellPath { get { return Path.Combine(TestState!=""?TestState:Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"VictoryNvidiaLauncher"),"game-directory.txt"); } }
+    internal static readonly UTF8Encoding UTF8 = new UTF8Encoding(false);
+
+    internal static Dictionary<string,string> ReadSettings(string path) {
+        var d=new Dictionary<string,string>(StringComparer.Ordinal);
+        if(File.Exists(path)) foreach(string line in File.ReadAllLines(path)) {
+            int i=line.IndexOf('='); if(i>0) d[line.Substring(0,i).Trim()]=line.Substring(i+1).Trim();
+        }
+        return d;
+    }
+    internal static string UpdateText(string old, Dictionary<string,string> changes) {
+        var lines=new List<string>(); using(var reader=new StringReader(old)) {
+            string line; while((line=reader.ReadLine())!=null) {
+                int i=line.IndexOf('='); if(i>0 && changes.ContainsKey(line.Substring(0,i).Trim())) continue;
+                lines.Add(line);
+            }
+        }
+        foreach(var p in changes) lines.Add(p.Key+"="+p.Value);
+        return String.Join(Environment.NewLine,lines.ToArray())+Environment.NewLine;
+    }
+    internal static void WriteSettings(string path, Dictionary<string,string> changes) {
+        Directory.CreateDirectory(Path.GetDirectoryName(path));
+        string old=File.Exists(path)?File.ReadAllText(path):"";
+        string next=UpdateText(old,changes); if(next==old) return;
+        string tmp=path+".launcher-"+Guid.NewGuid().ToString("N")+".tmp";
+        File.WriteAllText(tmp,next,UTF8);
+        try {
+            if(File.Exists(path)) File.Replace(tmp,path,null);
+            else File.Move(tmp,path);
+        } finally { if(File.Exists(tmp)) File.Delete(tmp); }
+    }
+    internal static string Quote(string s) { return "\""+s.Replace("\"","\\\"")+"\""; }
+    internal static string SizeFor(string dlss) {
+        switch(dlss){case "balanced":return "626"; case "performance":return "540"; case "ultraperformance":return "360"; default:return "720";}
+    }
+    [STAThread] static int Main(string[] args) {
+        if(args.Length==1&&args[0]=="--apply-vcc-update")return VccUpdater.Apply();
+        if(args.Length>0&&args[0].StartsWith("--",StringComparison.Ordinal)&&args[0].Contains("-test")){
+            string state=Environment.GetEnvironmentVariable("VCC_TEST_STATE");
+            if(!String.IsNullOrWhiteSpace(state)&&Path.IsPathRooted(state))TestState=state;
+        }
+        if(args.Length>0 && (args[0]=="--check"||args[0]=="--source-test")) {
+            if(args[0]=="--check"&&!VictoryUpdater.Inspect(Exe).Usable) return 2;
+            if(!LauncherPreferences.Test()) return 6;
+            if(!CompileProgress.Test()) return 7;
+            if(!HardwareProfile.Test()) return 8;
+            if(!CacheHistory.Test()) return 9;
+            if(!LogDiagnosis.Test()) return 10;
+            if(!PerformanceReport.Test()||!LogRetention.Test()||!GraphicsFiles.Test()) return 11;
+            if(!VictoryCapabilities.Test()||!InstanceGuard.Test()||!VccUpdater.Test())return 19;
+            var t=new Dictionary<string,string>{{"VICTORY_MENU_DLSS","balanced"}};
+            string s=UpdateText("# keep\nVICTORY_MENU_DLSS=off\nVICTORY_OTHER=1\nVICTORY_MENU_DLSS=quality",t);
+            if(!s.Contains("VICTORY_OTHER=1")||!s.Contains("VICTORY_MENU_DLSS=balanced")||s.Contains("VICTORY_MENU_DLSS=off")||s.Contains("VICTORY_MENU_DLSS=quality")||SizeFor("performance")!="540") return 3;
+            return 0;
+        }
+
+        try {
+            if(args.Length>0 && args[0]=="--runtime-test")return RuntimeManager.Test();
+            if(args.Length>0 && args[0]=="--release-list-test"){
+                var list=VictoryUpdater.History();
+                File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"release-list-test.txt"),"可验证正式发布："+list.Count+"\n"+String.Join("\n",list.ConvertAll(x=>x.Tag).ToArray()),UTF8);
+                return list.Count>0?0:21;
+            }
+            if(args.Length>0 && args[0]=="--capability-test"){
+                var c=VictoryCapabilities.Detect(VictoryUpdater.Inspect(Exe));
+                File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"capability-test.txt"),c.Summary,UTF8);
+                return c.Known&&c.PlayProblem(new LauncherPreferences())==""&&c.CommandProblem("preload",true)==""?0:19;
+            }
+            if(args.Length>0 && args[0]=="--diagnostic-test"){
+                var report=EnvironmentReport.Read("",VictoryUpdater.Inspect(Exe),HardwareProfile.Detect());
+                var lines=new List<string>();foreach(var item in report.Items)lines.Add(item.Name+" · "+item.Status+"\n"+item.Details);
+                File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"diagnostic-test.txt"),String.Join("\n\n",lines.ToArray()),UTF8);
+                return LogDiagnosis.Test()&&CommitInfo.Read().Known&&report.Items.Count>=10?0:10;
+            }
+            if(args.Length>0 && args[0]=="--cache-test"){
+                var scan=CacheScan.Read("",VictoryUpdater.Inspect(Exe));
+                File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"cache-test.txt"),"实际缓存目录："+scan.Location.Root+"\n错误："+scan.Location.Error+"\n"+(scan.Location.Known?scan.Shaders.Display+" / "+scan.Pipelines.Display:"")+"\n"+scan.History,UTF8);
+                return scan.Location.Known&&CacheHistory.Test()?0:9;
+            }
+            if(args.Length>0 && args[0]=="--hardware-test"){
+                var hw=HardwareProfile.Detect();var p=hw.Recommend();
+                File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"hardware-test.txt"),hw.Footer+"\n"+hw.Details+"\n"+hw.RecommendationReason()+"\n"+new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(p),UTF8);
+                return HardwareProfile.Test()?0:8;
+            }
+            if(args.Length>0 && (args[0]=="--update-test"||args[0]=="--update-test-online"))return VictoryUpdater.Test(args[0]=="--update-test-online");
+            bool test=args.Length>0 && args[0]=="--ui-test";
+            if(test)return new LauncherWindow(true).Run(true);
+            using(var guard=InstanceGuard.Enter()){
+                if(!guard.Acquired){ModernDialog.Show("已打开 Victory Control Center，请切换到现有窗口。","多开保护");return 20;}
+                return new LauncherWindow(false).Run(false);
+            }
+        } catch(Exception e) { File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"ui-test.txt"),e.ToString()); if(args.Length==0) ModernDialog.Show(e.Message,"Victory Control Center"); return 5; }
+    }
+}

@@ -1,0 +1,95 @@
+using System;
+using System.IO;
+using System.Collections.Generic;
+using System.Web.Script.Serialization;
+
+sealed class LauncherPreferences {
+    public int SchemaVersion {get;set;}
+    public string GameDirectory {get;set;}
+    public string ConsoleMode {get;set;}
+    public string Resolution {get;set;}
+    public string Dlss {get;set;}
+    public string FrameType {get;set;}
+    public int FrameCount {get;set;}
+    public string Fps {get;set;}
+    public bool Preload {get;set;}
+    public bool MouseKeyboard {get;set;}
+    public bool AutoGraphics {get;set;}
+    public LauncherPreferences(){
+        SchemaVersion=1;GameDirectory="";ConsoleMode="series-s";Resolution="1440";Dlss="balanced";FrameType="dlss";FrameCount=2;Fps="1000";
+    }
+    internal static string PathName {get{return Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"launcher-settings.json");}}
+    internal static LauncherPreferences Load(string path){
+        if(!File.Exists(path))return null;
+        string text=File.ReadAllText(path);var js=new JavaScriptSerializer();
+        var fields=js.DeserializeObject(text) as Dictionary<string,object>;
+        if(fields==null)throw new InvalidDataException("启动器配置为空或格式错误。");
+        foreach(string field in new[]{"GameDirectory","ConsoleMode","Resolution","Dlss","FrameType","FrameCount","Fps","Preload","MouseKeyboard"})
+            if(!fields.ContainsKey(field))throw new InvalidDataException("缺少配置字段："+field);
+        var p=js.Deserialize<LauncherPreferences>(text);p.Validate();return p;
+    }
+    static string StateFile(string path,string suffix){return Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path)),"state",Path.GetFileName(path)+suffix);}
+    internal static string BackupPath(string path){return StateFile(path,".last-good");}
+    internal static string InvalidPath(string path){return StateFile(path,".invalid");}
+    internal void Validate(){
+        if(SchemaVersion!=1)throw new NotSupportedException("不支持的配置版本："+SchemaVersion);
+        if(GameDirectory==null||GameDirectory.IndexOfAny(new[]{'\0','\r','\n','"'})>=0)throw new InvalidDataException("无效的游戏目录。");
+        if(Array.IndexOf(new[]{"series-x","series-s"},ConsoleMode)<0||Array.IndexOf(new[]{"1440","1080to1440","4k"},Resolution)<0||Array.IndexOf(new[]{"quality","balanced","performance","ultraperformance","dlaa","off"},Dlss)<0||Array.IndexOf(new[]{"auto","dlss","fsr","fsr4"},FrameType)<0||Array.IndexOf(new[]{"1000","30","60","120"},Fps)<0||(FrameCount!=0&&(FrameCount<2||FrameCount>6)))throw new InvalidDataException("画质配置字段超出支持范围。");
+    }
+    static void PreserveInvalid(string path){
+        string dest=InvalidPath(path);Directory.CreateDirectory(Path.GetDirectoryName(dest));
+        File.Copy(path,dest,true);
+    }
+    internal static LauncherPreferences LoadRecover(string path,out string notice){
+        notice="";
+        try{return Load(path);}catch(NotSupportedException){throw;}catch(Exception e){
+            PreserveInvalid(path);
+            LauncherPreferences old=null;try{old=Load(BackupPath(path));}catch{}
+            notice="原配置无法读取："+e.Message+"\n原文件已保留："+InvalidPath(path)+(old!=null?"\n已加载上一份有效配置。":"\n未找到有效备份，使用本机推荐值。");
+            return old;
+        }
+    }
+    internal void Save(string path){
+        Validate();
+        string data=new JavaScriptSerializer().Serialize(this);
+        if(File.Exists(path)&&File.ReadAllText(path)==data)return;
+        Directory.CreateDirectory(Path.GetDirectoryName(path));
+        string temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
+        try{
+            File.WriteAllText(temp,data,Program.UTF8);
+            if(File.Exists(path)){
+                bool valid=false;try{valid=Load(path)!=null;}catch(NotSupportedException){throw;}catch{}
+                string backup=null;
+                if(valid){backup=BackupPath(path);Directory.CreateDirectory(Path.GetDirectoryName(backup));}
+                else PreserveInvalid(path);
+                File.Replace(temp,path,backup);
+            }else File.Move(temp,path);
+        }
+        finally{if(File.Exists(temp))File.Delete(temp);}
+    }
+    internal Dictionary<string,string> MenuValues(){
+        return new Dictionary<string,string>{{"VICTORY_MENU_CONSOLE",ConsoleMode},{"VICTORY_MENU_RES",Resolution},{"VICTORY_MENU_S_RES",Program.SizeFor(Dlss)},{"VICTORY_MENU_DLSS",Dlss},{"VICTORY_MENU_FG_TYPE",FrameType},{"VICTORY_MENU_FRAMEGEN",FrameCount.ToString()},{"VICTORY_MENU_FPS",Fps},{"VICTORY_MNK",MouseKeyboard?"1":"0"}};
+    }
+    internal string Arguments(string gameFile){
+        return "play "+Program.Quote(gameFile)+(ConsoleMode=="series-s"?" --series-s":"")+" --res "+Resolution+" --dlss "+Dlss+" --fg-type "+FrameType+" --fps "+Fps+(FrameCount>0?" --framegen "+FrameCount:"")+(Preload?" --preload":"")+" --set VICTORY_MNK="+(MouseKeyboard?"1":"0");
+    }
+    internal static bool Test(){
+        string root=Path.Combine(Path.GetTempPath(),"victory-preferences-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(root);string path=Path.Combine(root,"settings.json");
+        try{
+            var p=new LauncherPreferences{GameDirectory=@"D:\My Game",ConsoleMode="series-x",Resolution="4k",Dlss="performance",FrameType="auto",FrameCount=3,Fps="60",Preload=true,MouseKeyboard=true,AutoGraphics=true};
+            p.Save(path);var q=Load(path);
+            if(q.GameDirectory!=p.GameDirectory||q.ConsoleMode!=p.ConsoleMode||q.Resolution!=p.Resolution||q.Dlss!=p.Dlss||q.FrameType!=p.FrameType||q.FrameCount!=3||q.Fps!="60"||!q.Preload||!q.MouseKeyboard||!q.AutoGraphics)return false;
+            string args=q.Arguments(Path.Combine(q.GameDirectory,Program.GameName));
+            if(args!="play \"D:\\My Game\\game_scarlett_master.exe\" --res 4k --dlss performance --fg-type auto --fps 60 --framegen 3 --preload --set VICTORY_MNK=1")return false;
+            if(q.MenuValues()["VICTORY_MENU_FRAMEGEN"]!="3")return false;
+            q.ConsoleMode="series-s";q.FrameCount=0;q.Preload=false;q.MouseKeyboard=false;q.Save(path);q=Load(path);args=q.Arguments(Path.Combine(q.GameDirectory,Program.GameName));
+            if(!(args.Contains(" --series-s")&&!args.Contains(" --framegen")&&!args.Contains(" --preload")&&args.EndsWith("VICTORY_MNK=0")&&q.MenuValues()["VICTORY_MENU_FRAMEGEN"]=="0"))return false;
+            if(Load(BackupPath(path)).ConsoleMode!="series-x")return false;
+            File.WriteAllText(path,"{bad JSON");string note;var restored=LoadRecover(path,out note);
+            if(restored==null||restored.ConsoleMode!="series-x"||File.ReadAllText(InvalidPath(path))!="{bad JSON"||note=="")return false;
+            restored.Save(path);if(Load(path).ConsoleMode!="series-x"||Load(BackupPath(path)).ConsoleMode!="series-x")return false;
+            string future=File.ReadAllText(path).Replace("\"SchemaVersion\":1","\"SchemaVersion\":99");File.WriteAllText(path,future);
+            try{restored.Save(path);return false;}catch(NotSupportedException){return File.ReadAllText(path)==future;}
+        }finally{Directory.Delete(root,true);}
+    }
+}

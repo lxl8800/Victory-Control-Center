@@ -7,15 +7,26 @@ using System.Windows.Controls;
 
 sealed partial class LauncherWindow {
     bool vccUpdating;
+#if VCC_PAGE_TESTS
+    string testProjectUrl;
+#endif
+    void OpenProjectPage(string url){
+#if VCC_PAGE_TESTS
+        if(testMode){testProjectUrl=url;return;}
+#endif
+        try{Process.Start(new ProcessStartInfo(url){UseShellExecute=true});}catch(Exception e){Error("无法打开项目网页："+e.Message);}
+    }
     string VccVersionText{get{return "当前 VCC 版本：v"+VccUpdater.CurrentVersion;}}
     void InitVccUpdate(){
-        Find<TextBox>("VccRepo").Text=testMode?"":VccUpdater.LoadRepo();
+        Find<TextBox>("VccRepo").Text=testMode?VccUpdater.ProjectRepo:VccUpdater.LoadRepo();
         Find<TextBlock>("VccVersion").Text=VccVersionText;
         string result=testMode?"":VccUpdater.LastResult();
         if(result!="")Find<TextBlock>("VccUpdateStatus").Text=result;
         if(!testMode)VccUpdater.Cleanup();
         On("UpdateVcc",CheckVccUpdate);
-        On("VccReleases",delegate{try{Process.Start("https://github.com/"+VccUpdater.NormalizeRepo(Find<TextBox>("VccRepo").Text)+"/releases");}catch(Exception e){Error(e.Message);}});
+        On("ProjectUpdates",delegate{OpenProjectPage(VccUpdater.ProjectUrl(true));});
+        On("ViewProject",delegate{OpenProjectPage(VccUpdater.ProjectUrl(false));});
+        On("VccReleases",delegate{try{OpenProjectPage("https://github.com/"+VccUpdater.NormalizeRepo(Find<TextBox>("VccRepo").Text)+"/releases");}catch(Exception e){Error(e.Message);}});
     }
     void VccState(BackgroundWorker worker,string message){
         vccUpdating=worker!=null;SetUpdateState(worker,vccUpdating?"VCC 程序更新进行中；兼容层未更新。":"兼容层未更新。");

@@ -24,6 +24,6 @@
    `powershell.exe -NoProfile -File .\src\Build.ps1 -OutputPath "$PWD\GTA6Launcher.test.exe"`
 4. 执行 `src/Test.ps1`（纯源码测试）；安装了可信兼容层时追加 `-WithVictory`（七页回归）。需要验证联网时加 `-Online`，可选 `-ReportDirectory` 保存截图与报告。测试脚本自动使用 `-TestBuild`；发布构建不带此开关。只有通过测试后才替换正式 EXE。
 5. 更新程序集版本、界面版本、使用说明、CHANGELOG。明确记录未进行的真实游戏或在线更新测试。
-6. 本地与发布构建均使用 `src/VCC.ico`，无需额外发布构建选项。发布程序时使用 `src/Publish.ps1 -OutputDirectory <指定目录> -Repository <作者/仓库>`，默认仅 EXE 与 SHA-256；如确需 ZIP 再添加 `-IncludeSourceZip`。维护者审核授权和 staged 文件后才发布。
+6. 本地与发布构建均使用 `src/VCC.ico`，无需额外发布构建选项。发布程序时使用 `src/Publish.ps1 -OutputDirectory <指定目录> -Repository <作者/仓库>`，默认生成独立 EXE、已编译的 Windows x64 ZIP 和各自的 SHA-256；ZIP 只含自有程序及说明，GitHub 已提供源码归档，不额外维护源码 ZIP。维护者审核授权和 staged 文件后才发布。
 
 不要直接执行安装、更新、清缓存、推送 Git 或修改系统分页文件作为常规测试。

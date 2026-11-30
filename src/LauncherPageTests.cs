@@ -57,7 +57,15 @@ sealed partial class LauncherWindow {
         Click("NavHome");game.Text="";Check(!launch.IsEnabled&&!precompile.IsEnabled&&placeholder.Visibility==Visibility.Visible,"Missing game guard");
         game.Text=fixture;Check(launch.IsEnabled&&precompile.IsEnabled&&placeholder.Visibility==Visibility.Collapsed,"Game directory state");
         Check(VideoDemoUrl=="https://www.bilibili.com/video/BV1D81uzkEut/"&&Find<Button>("VideoDemo").IsEnabled,"Video demo URL");
-        results.Add("PASS HOME: seven navigation buttons, six home shortcuts, missing/selected game path, launch protection, video URL.");
+        Click("ProjectUpdates");Check(testProjectUrl==VccUpdater.ProjectUrl(true),"Header project updates link");
+        double savedWidth=window.Width;window.Width=window.MinWidth;window.UpdateLayout();
+        var projectButton=Find<Button>("ProjectUpdates");
+        var launchButton=Find<Button>("LaunchGame");
+        var projectBounds=projectButton.TransformToAncestor(view).TransformBounds(new Rect(new Point(0,0),projectButton.RenderSize));
+        var launchBounds=launchButton.TransformToAncestor(view).TransformBounds(new Rect(new Point(0,0),launchButton.RenderSize));
+        Check(projectBounds.Width>=110&&projectBounds.Right<=launchBounds.Left&&launchBounds.Right<=view.ActualWidth,"Header buttons fit minimum width");
+        window.Width=savedWidth;window.UpdateLayout();
+        results.Add("PASS HOME: seven navigation buttons, six home shortcuts, launch protection, video and project release URL; header fits minimum width.");
         Check(Find<Border>("HomeHero").Background is DrawingBrush&&window.FindName("HeroIcon")==null,"Illustrated hero with no large icon");
         var themeArt=new FormatConvertedBitmap((BitmapSource)window.Icon,PixelFormats.Bgra32,null,0);
         var corner=new byte[4];var glass=new byte[4];
@@ -130,7 +138,8 @@ sealed partial class LauncherWindow {
         var c=VictoryCapabilities.Detect(binary);Check(c.Known&&c.PlayProblem(new LauncherPreferences())==""&&c.CommandProblem("preload",true)=="","Real CLI help");
         capabilities=c;RefreshCapabilityUi();RefreshState();
         Check(Find<TextBlock>("CapabilityStatus").Text.Contains("已读取")&&Find<Button>("SelectRelease").IsEnabled&&!Find<Button>("CancelUpdate").IsEnabled,"Version action state");
-        Check(Find<Button>("UpdateVcc").IsEnabled&&Find<TextBlock>("VccVersion").Text.Contains(VccUpdater.CurrentVersion),"VCC update entry");
+        Check(Find<Button>("UpdateVcc").IsEnabled&&Find<TextBlock>("VccVersion").Text.Contains(VccUpdater.CurrentVersion)&&Find<TextBox>("VccRepo").Text==VccUpdater.ProjectRepo,"VCC update entry and preset repository");
+        Click("ViewProject");Check(testProjectUrl==VccUpdater.ProjectUrl(false),"Project home link");Click("VccReleases");Check(testProjectUrl==VccUpdater.ProjectUrl(true),"VCC release link");
         var vccWorker=new BackgroundWorker{WorkerSupportsCancellation=true};VccState(vccWorker,"test");Check(Find<Button>("CancelVccUpdate").IsEnabled&&!Find<Button>("CancelUpdate").IsEnabled&&!Find<Button>("UpdateVcc").IsEnabled,"VCC update cancellation state");Click("CancelVccUpdate");Check(vccWorker.CancellationPending,"VCC update cancellation");VccState(null,"test complete");
         var worker=new BackgroundWorker{WorkerSupportsCancellation=true};SetUpdateState(worker,"test");
         Check(Find<Button>("CancelUpdate").IsEnabled&&!Find<Button>("SelectRelease").IsEnabled&&!Find<Button>("UpdateVcc").IsEnabled&&!Find<TextBox>("VccRepo").IsEnabled&&!launch.IsEnabled,"Update protection");

@@ -4,7 +4,7 @@
 
 VCC 是基于社区 [VIctory-NVIDIA](https://github.com/trustno1-coder/VIctory-NVIDIA) 兼容层的独立可视化设置与运行管理工具，使用 C# / WPF。它不是 Rockstar、NVIDIA、AMD 或 VIctory 上游官方产品，也不修改兼容层本身。
 
-**[视频演示（哔哩哔哩）](https://www.bilibili.com/video/BV1D81uzkEut/)**
+**[视频演示（哔哩哔哩）](https://www.bilibili.com/video/BV1D81uzkEut/)** · **[项目主页](https://github.com/lxl8800/Victory-Control-Center)** · **[下载与版本更新](https://github.com/lxl8800/Victory-Control-Center/releases/latest)**
 
 ## 核心功能
 
@@ -24,7 +24,7 @@ VCC 是基于社区 [VIctory-NVIDIA](https://github.com/trustno1-coder/VIctory-N
 
 ## 使用
 
-1. 获取 VCC 的 EXE 或按下方步骤编译。
+1. 从 [Releases](https://github.com/lxl8800/Victory-Control-Center/releases) 下载 `Victory-Control-Center-v版本-win-x64.zip`，解压即可运行，无须编译。仅更新程序时可直接下载 `GTA6Launcher.exe`。
 2. 双击 `GTA6Launcher.exe`。使用“更新兼容层”从指定上游仓库获取兼容层，或将自己获取的可信 `victory.exe` 放在同目录。
 3. 选择自行合法取得的完整游戏目录，使用本机推荐画质；按需下载图形组件和预编译。
 4. 点击启动。详细操作见 [使用说明.txt](使用说明.txt)。
@@ -42,13 +42,13 @@ powershell.exe -NoProfile -File .\src\Test.ps1
 
 构建默认输出 `GTA6Launcher.exe`，始终使用唯一的 `src/VCC.ico` 图标。本地开发与 GitHub 使用同一个项目目录、同一份源码和图标，不存在公开版与本机版的区别。新克隆仓库无需游戏、兼容层或厂商 DLL 即可编译和执行源码自测。
 
-安装了可信参考版本的兼容层时，可运行 `src/Test.ps1 -WithVictory` 执行七页回归及本地兼容层测试；添加 `-Online` 验证实际发布列表与隔离下载，添加 `-ReportDirectory` 保存报告及截图。测试脚本自动构建专用测试版并隔离数据，不会启动游戏。正式 EXE 不包含完整页面测试逻辑。需要 GitHub Releases 附件时，使用同一源码和图标生成独立 EXE 与 SHA-256（默认不生成 ZIP）：
+安装了可信参考版本的兼容层时，可运行 `src/Test.ps1 -WithVictory` 执行七页回归及本地兼容层测试；添加 `-Online` 验证实际发布列表与隔离下载，添加 `-ReportDirectory` 保存报告及截图。测试脚本自动构建专用测试版并隔离数据，不会启动游戏。正式 EXE 不包含完整页面测试逻辑。需要 GitHub Releases 附件时，使用同一源码和图标生成可直接运行的 ZIP、独立 EXE 与 SHA-256：
 
 ```powershell
-powershell.exe -NoProfile -File .\src\Publish.ps1 -OutputDirectory "$env:TEMP\VCC-Releases" -Repository "作者/仓库"
+powershell.exe -NoProfile -File .\src\Publish.ps1 -OutputDirectory "$env:TEMP\VCC-Releases" -Repository "lxl8800/Victory-Control-Center"
 ```
 
-发布标签须与程序版本一致，例如 `v4.1.10.0`，上传 `GTA6Launcher.exe` 到正式 Release。可同时上传校验文件并把脚本输出的 `SHA-256 of GTA6Launcher.exe: ...` 写入发布说明。构建可自动读取 GitHub Actions 仓库或本地 GitHub origin；也可指定 `-Repository`。用户首次在「版本与文件」填写可信 VCC 仓库（如未预设），之后点击「检查并更新 VCC」即可。此操作仅替换 EXE，并保留一个上一版，不更新源码、兼容层、配置和第三方组件；需要源码 ZIP 时才加 `-IncludeSourceZip`。
+发布标签须与程序版本一致，例如 `v4.1.11.0`。上传独立 `GTA6Launcher.exe`、已编译的 Windows x64 ZIP 及各自的 SHA-256 校验文件，发布说明写入脚本输出的 `SHA-256 of GTA6Launcher.exe: ...`。ZIP 包含 EXE、README 和使用说明，不包含游戏、第三方组件或本机设置。源码可从 GitHub 直接获取，无须维护另一份源码包。构建自动读取 GitHub Actions 仓库或本地 GitHub origin，默认预置 `lxl8800/Victory-Control-Center`，也可指定 `-Repository`。顶部「查看项目更新」打开 Releases；「版本与文件」可查看项目主页或检查并更新 VCC。更新仅替换 EXE，保留设置与第三方组件。若仓库为私有，需有访问权限才能通过浏览器下载；匿名 API 更新需公开可访问的 Releases。
 
 ## 项目结构
 

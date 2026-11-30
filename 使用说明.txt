@@ -1,4 +1,4 @@
-﻿# Victory Control Center（VCC）· 使用说明（V4.1.10）
+﻿# Victory Control Center（VCC）· 使用说明（V4.1.11）
 
 轻量化中文图形启动器，直接调用原版 VIctory 兼容层。
 免安装，支持 NVIDIA / AMD 硬件识别、画质推荐、离线图形组件、
@@ -11,6 +11,13 @@
 2. 启动器完整源码随附：src 目录包含全部启动器源码及编译脚本。
    如需修改界面、增加功能或适配新版本，可直接让 AI 读取整个项目并修改、
    编译和测试，不必从零开发。
+
+【V4.1.11 项目地址与便携发布】
+项目主页：https://github.com/lxl8800/Victory-Control-Center
+顶部“查看项目更新”打开 Releases；“版本与文件”可打开项目主页和检查 VCC 更新。
+已默认预置项目地址，无须手动填写。下载 Windows x64 ZIP，解压并运行 GTA6Launcher.exe，
+无需编译或自行打包；兼容层及图形组件仍按需下载，不附带游戏、第三方 DLL、配置及缓存。
+私有仓库的 Release 仅授权用户可访问；匿名在线更新要求 Release 可公开读取。
 
 【V4.1.10 局部夕阳主题】
 首页横幅右侧显示迈阿密夕阳插画，左侧深紫渐变保持文字可读，视频按钮位于中间。
@@ -25,8 +32,8 @@ src\MiamiBanner.jpg 为正式源码资源，编入 EXE，用户更新程序时�
 深色界面、绿色启动按钮、操作状态与功能逻辑保持不变。
 
 【V4.1.8 VCC 程序一键更新】
-在「版本与文件」的「VCC 程序更新」中，首次填写自己的可信 VCC GitHub 仓库地址，
-点击「检查并更新 VCC」。之后自动记住地址，不需要安装 Git 或下载整个源码。
+在「版本与文件」的「VCC 程序更新」中，使用预置的可信 VCC GitHub 仓库地址，
+点击「检查并更新 VCC」。可修改并记住地址，不需要安装 Git 或下载整个源码。
 注意不要填上游 VIctory-NVIDIA 的仓库；顶部「更新兼容层」仍只更新 victory.exe。
 检测到更高正式版本时，确认下载并自动重启。更新只替换 GTA6Launcher.exe，
 保留 launcher-settings.json、victory.exe、nvidia-sdk、fidelityfx、缓存和游戏数据。
@@ -37,13 +44,13 @@ SHA-256，保留上一版于 state\vcc-update\previous.exe。若新版启动后�
 更新不会执行 git pull 或覆盖源码。源码开发者仍正常提交和拉取 Git。
 
 发布新版（维护者）：
-  powershell.exe -NoProfile -File .\src\Publish.ps1 -OutputDirectory "$env:TEMP\VCC-Releases" -Repository "作者/仓库"
+  powershell.exe -NoProfile -File .\src\Publish.ps1 -OutputDirectory "$env:TEMP\VCC-Releases" -Repository "lxl8800/Victory-Control-Center"
 构建时会自动读取 GitHub Actions 的 GITHUB_REPOSITORY 或本地 GitHub origin；
-若未关联仓库，可显式指定 -Repository 或由用户首次填写。
-在 GitHub 创建与 EXE 版本一致的正式 Release 标签（例如 v4.1.10.0），
+若未关联仓库，默认使用 lxl8800/Victory-Control-Center，也可显式指定 -Repository。
+在 GitHub 创建与 EXE 版本一致的正式 Release 标签（例如 v4.1.11.0），
 上传 GTA6Launcher.exe；可同时上传 .sha256，并把脚本输出的
 SHA-256 of GTA6Launcher.exe: ... 写入发布说明。GitHub 附件 digest 优先校验。
-默认不生成 ZIP；如需源码压缩包可加 -IncludeSourceZip。
+默认生成已编译的 Windows x64 ZIP、独立 EXE 与各自的 SHA-256。源码直接从 GitHub 获取。
 本地项目无需维护第二套源码或图标。仅发布源码提交而未创建 Release 时无法自动更新。
 
 【V4.1.7 系统托盘与退出】
@@ -189,7 +196,7 @@ RTX 4090 24 GiB          4K Balanced / DLSS 2X      4K Balanced / DLSS 2X **
 README.md、AGENTS.md、CHANGELOG.md、src 及本说明为源码项目主体。
 Git 源码和可选发布包不包含游戏文件、victory.exe、第三方 DLL、本机配置或缓存。
 统一使用 src\VCC.ico 和 src\Build.ps1 编译；src\Test.ps1 执行无游戏的源码自测。
-发布独立 EXE 使用 src\Publish.ps1 -OutputDirectory <指定目录>；源码 ZIP 另加 -IncludeSourceZip，无需维护另一份源码。
+发布独立 EXE 与便携 ZIP 使用 src\Publish.ps1 -OutputDirectory <指定目录>，无需维护另一份源码。
 推送前检查 Git 暂存文件；正式开源许可证需维护者选定，第三方文件遵守各自授权。
 
 ------------------------------------------------------------
@@ -428,7 +435,7 @@ src 目录包含界面、画质推荐、缓存管理、环境诊断、版本更�
 九、项目与版本
 ------------------------------------------------------------
 
-启动器版本：V4.1.10
+启动器版本：V4.1.11
 参考兼容层：v2026.11.29.05（可独立更新；公开包不随附）
 上游项目：https://github.com/trustno1-coder/VIctory-NVIDIA
 发布页面：https://github.com/trustno1-coder/VIctory-NVIDIA/releases

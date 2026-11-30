@@ -19,6 +19,7 @@ try {
     if(!$Repository -and (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $root) '.git')) -and (Get-Command git -ErrorAction SilentlyContinue)){
         $Repository=(& git -C (Split-Path -Parent $root) config --get remote.origin.url 2>$null | Select-Object -First 1)
     }
+    if(!$Repository){$Repository="lxl8800/Victory-Control-Center"}
     if($Repository){
         $Repository=$Repository.Trim().TrimEnd('/') -replace '^https://github\.com/','' -replace '^git@github\.com:','' -replace '\.git$',''
         if($Repository -notmatch '\A[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_][A-Za-z0-9._-]{0,99}\z' -or $Repository -ieq 'trustno1-coder/VIctory-NVIDIA'){throw 'Invalid VCC repository'}

@@ -28,13 +28,14 @@ static class VccUpdater {
         if(String.Equals("https://github.com/"+s,VictoryUpdater.Repo,StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("这是兼容层的仓库，不是 VCC 自身的仓库。");
         return s;
     }
+    internal static string ProjectRepo{get{return NormalizeRepo(VccBuild.Repository);}}
+    internal static string ProjectUrl(bool releases){return "https://github.com/"+ProjectRepo+(releases?"/releases":"");}
     internal static string LoadRepo(){
         try{
             string path=Path.Combine(State(Root),"repository.txt");
             if(File.Exists(path))return NormalizeRepo(File.ReadAllText(path));
-            if(!String.IsNullOrWhiteSpace(VccBuild.Repository))return NormalizeRepo(VccBuild.Repository);
         }catch{}
-        return "";
+        return ProjectRepo;
     }
     internal static void SaveRepo(string repo){
         repo=NormalizeRepo(repo);Directory.CreateDirectory(State(Root));
@@ -76,7 +77,8 @@ static class VccUpdater {
     }
     internal static VictoryRelease Latest(string repo){
         repo=NormalizeRepo(repo);ServicePointManager.SecurityProtocol|=SecurityProtocolType.Tls12;
-        using(var c=new ReleaseClient())return Parse(c.DownloadString("https://api.github.com/repos/"+repo+"/releases/latest"),repo);
+        try{using(var c=new ReleaseClient())return Parse(c.DownloadString("https://api.github.com/repos/"+repo+"/releases/latest"),repo);}
+        catch(WebException e){var http=e.Response as HttpWebResponse;if(http!=null&&http.StatusCode==HttpStatusCode.NotFound)throw new InvalidOperationException("未找到可访问的正式发布。仓库可能是私有的、尚未发布或地址有误；可通过“查看项目更新”在浏览器访问。",e);throw;}
     }
     internal static bool Newer(VictoryRelease release){return TagVersion(release.Tag)>new Version(CurrentVersion);}
     static bool Product(string path,Version expected){

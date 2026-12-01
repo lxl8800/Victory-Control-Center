@@ -10,6 +10,15 @@ using System.Windows.Media.Imaging;
 // Read the icon already stored in the Windows executable resource section.
 // This avoids embedding another copy of the multi-resolution ICO for WPF.
 static class LauncherResources {
+    static Style scrollBarStyle;
+    internal static Style ScrollBarStyle{
+        get{
+            if(scrollBarStyle==null)
+                using(var source=Assembly.GetExecutingAssembly().GetManifestResourceStream("ScrollBar.xaml"))
+                    scrollBarStyle=(Style)XamlReader.Load(source);
+            return scrollBarStyle;
+        }
+    }
     const int RT_ICON=3, RT_GROUP_ICON=14;
     delegate bool EnumNames(IntPtr module,IntPtr type,IntPtr name,IntPtr param);
     [DllImport("kernel32.dll",CharSet=CharSet.Unicode)] static extern IntPtr GetModuleHandle(string name);

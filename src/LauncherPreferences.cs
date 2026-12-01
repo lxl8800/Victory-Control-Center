@@ -3,6 +3,15 @@ using System.IO;
 using System.Collections.Generic;
 using System.Web.Script.Serialization;
 
+static class GraphicsOptions {
+    internal static readonly string[] ConsoleModes={"series-x","series-s"};
+    internal static readonly string[] Resolutions={"1440","1080to1440","4k"};
+    internal static readonly string[] DlssModes={"quality","balanced","performance","ultraperformance","dlaa","off"};
+    internal static readonly string[] FrameTypes={"auto","dlss","fsr","fsr4"};
+    internal static readonly int[] FrameCounts={0,2,3,4,5,6};
+    internal static readonly string[] FrameLimits={"1000","30","60","120"};
+}
+
 sealed class LauncherPreferences {
     public int SchemaVersion {get;set;}
     public string GameDirectory {get;set;}
@@ -24,6 +33,9 @@ sealed class LauncherPreferences {
         string text=File.ReadAllText(path);var js=new JavaScriptSerializer();
         var fields=js.DeserializeObject(text) as Dictionary<string,object>;
         if(fields==null)throw new InvalidDataException("启动器配置为空或格式错误。");
+        object version;
+        if(fields.TryGetValue("SchemaVersion",out version)&&!Equals(version,1))
+            throw new NotSupportedException("不支持的配置版本："+Convert.ToString(version));
         foreach(string field in new[]{"GameDirectory","ConsoleMode","Resolution","Dlss","FrameType","FrameCount","Fps","Preload","MouseKeyboard"})
             if(!fields.ContainsKey(field))throw new InvalidDataException("缺少配置字段："+field);
         var p=js.Deserialize<LauncherPreferences>(text);p.Validate();return p;
@@ -34,7 +46,10 @@ sealed class LauncherPreferences {
     internal void Validate(){
         if(SchemaVersion!=1)throw new NotSupportedException("不支持的配置版本："+SchemaVersion);
         if(GameDirectory==null||GameDirectory.IndexOfAny(new[]{'\0','\r','\n','"'})>=0)throw new InvalidDataException("无效的游戏目录。");
-        if(Array.IndexOf(new[]{"series-x","series-s"},ConsoleMode)<0||Array.IndexOf(new[]{"1440","1080to1440","4k"},Resolution)<0||Array.IndexOf(new[]{"quality","balanced","performance","ultraperformance","dlaa","off"},Dlss)<0||Array.IndexOf(new[]{"auto","dlss","fsr","fsr4"},FrameType)<0||Array.IndexOf(new[]{"1000","30","60","120"},Fps)<0||(FrameCount!=0&&(FrameCount<2||FrameCount>6)))throw new InvalidDataException("画质配置字段超出支持范围。");
+        if(Array.IndexOf(GraphicsOptions.ConsoleModes,ConsoleMode)<0||Array.IndexOf(GraphicsOptions.Resolutions,Resolution)<0||
+            Array.IndexOf(GraphicsOptions.DlssModes,Dlss)<0||Array.IndexOf(GraphicsOptions.FrameTypes,FrameType)<0||
+            Array.IndexOf(GraphicsOptions.FrameLimits,Fps)<0||Array.IndexOf(GraphicsOptions.FrameCounts,FrameCount)<0)
+            throw new InvalidDataException("画质配置字段超出支持范围。");
     }
     static void PreserveInvalid(string path){
         string dest=InvalidPath(path);Directory.CreateDirectory(Path.GetDirectoryName(dest));
@@ -88,7 +103,9 @@ sealed class LauncherPreferences {
             File.WriteAllText(path,"{bad JSON");string note;var restored=LoadRecover(path,out note);
             if(restored==null||restored.ConsoleMode!="series-x"||File.ReadAllText(InvalidPath(path))!="{bad JSON"||note=="")return false;
             restored.Save(path);if(Load(path).ConsoleMode!="series-x"||Load(BackupPath(path)).ConsoleMode!="series-x")return false;
-            string future=File.ReadAllText(path).Replace("\"SchemaVersion\":1","\"SchemaVersion\":99");File.WriteAllText(path,future);
+            const string future="{\"SchemaVersion\":99,\"GamePath\":\"future\",\"Dlss\":{\"mode\":\"auto\"}}";
+            File.WriteAllText(path,future);
+            try{LoadRecover(path,out note);return false;}catch(NotSupportedException){if(File.ReadAllText(path)!=future||File.ReadAllText(InvalidPath(path))!="{bad JSON")return false;}
             try{restored.Save(path);return false;}catch(NotSupportedException){return File.ReadAllText(path)==future;}
         }finally{Directory.Delete(root,true);}
     }

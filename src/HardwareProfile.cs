@@ -173,7 +173,7 @@ sealed class HardwareProfile {
         }finally{Marshal.Release(factory);}
         return list;
     }
-    internal string RecommendationReason(){
+    internal string RecommendationReason(LauncherPreferences recommended=null){
         var a=Gpu;if(a==null)return "未识别显卡：采用保守设置，不自动启用 DLSS 或插帧。";
         if(a.Integrated)return "核显 / 共享内存：仅建议 Series S 低负载尝试，不能保证游戏可运行。";
         if(a.AmdDiscrete)return (a.AmdHighTier&&Dedicated2K?"AMD 高性能独显：建议 Series X 1440P 试运行。":"AMD 独显：建议 Series S 1080P 试运行。")+" 默认使用游戏自身缩放，FSR 3 插帧在此上游版本依赖 DLSS；PC FSR 可单独实验，非 NVIDIA 兼容性尚未验证。";
@@ -181,7 +181,7 @@ sealed class HardwareProfile {
         if(!a.MemoryKnown)return "显存未可靠识别：保守使用 Series S，关闭插帧。";
         if(!EnoughRam)return "系统内存偏少：采用 Series S 保守设置，建议系统管理虚拟内存。";
         if(!a.HasVram(8))return "显存未达到约 8 GB 档位：优先降低渲染负载，关闭插帧以节约显存。";
-        var p=Recommend();
+        var p=recommended??Recommend();
         string resolution=p.ConsoleMode=="series-x"?(p.Resolution=="4k"?"Series X 4K":"Series X 1440P"):"Series S 1080P";
         string fg=p.FrameType=="fsr"?"FSR 3 2X（需 DLSS 及两套组件）":p.FrameType=="dlss"?"DLSS 2X":"关闭插帧";
         return "推荐 "+resolution+" / DLSS "+p.Dlss+" / "+fg+"。"+(p.ConsoleMode=="series-x"&&!Dedicated2K?"共享内存条件允许尝试升档，仍可能显存超预算；可切换流畅优先。":p.ConsoleMode=="series-s"&&a.SharedBoostTier&&!SharedBoostReady?"共享预算或可用系统内存不足/未知，保守推荐；可手动调整。":"实际性能以游戏测试为准。");

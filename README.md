@@ -4,7 +4,7 @@
 
 VCC 是基于社区 [VIctory-NVIDIA](https://github.com/trustno1-coder/VIctory-NVIDIA) 兼容层的独立可视化设置与运行管理工具，使用 C# / WPF。它不是 Rockstar、NVIDIA、AMD 或 VIctory 上游官方产品，也不修改兼容层本身。
 
-**[视频演示（哔哩哔哩）](https://www.bilibili.com/video/BV1D81uzkEut/)** · **[项目主页](https://github.com/lxl8800/Victory-Control-Center)** · **[下载与版本更新](https://github.com/lxl8800/Victory-Control-Center/releases/latest)**
+**[视频演示（哔哩哔哩）](https://www.bilibili.com/video/BV1s61XzRENf)** · **[项目主页](https://github.com/lxl8800/Victory-Control-Center)** · **[下载与版本更新](https://github.com/lxl8800/Victory-Control-Center/releases/latest)**
 
 ## 核心功能
 
@@ -48,7 +48,7 @@ powershell.exe -NoProfile -File .\src\Test.ps1
 powershell.exe -NoProfile -File .\src\Publish.ps1 -OutputDirectory "$env:TEMP\VCC-Releases" -Repository "lxl8800/Victory-Control-Center"
 ```
 
-发布标签须与程序版本一致，例如 `v4.1.11.0`。上传独立 `GTA6Launcher.exe`、已编译的 Windows x64 ZIP 及各自的 SHA-256 校验文件，发布说明写入脚本输出的 `SHA-256 of GTA6Launcher.exe: ...`。ZIP 包含 EXE、README 和使用说明，不包含游戏、第三方组件或本机设置。源码可从 GitHub 直接获取，无须维护另一份源码包。构建自动读取 GitHub Actions 仓库或本地 GitHub origin，默认预置 `lxl8800/Victory-Control-Center`，也可指定 `-Repository`。顶部「查看项目更新」打开 Releases；「版本与文件」可查看项目主页或检查并更新 VCC。更新仅替换 EXE，保留设置与第三方组件。若仓库为私有，需有访问权限才能通过浏览器下载；匿名 API 更新需公开可访问的 Releases。
+发布标签须与程序版本一致，例如 `v4.1.12.0`。上传独立 `GTA6Launcher.exe`、已编译的 Windows x64 ZIP 及各自的 SHA-256 校验文件，发布说明写入脚本输出的 `SHA-256 of GTA6Launcher.exe: ...`。ZIP 包含 EXE、README 和使用说明，不包含游戏、第三方组件或本机设置。源码可从 GitHub 直接获取，无须维护另一份源码包。构建自动读取 GitHub Actions 仓库或本地 GitHub origin，默认预置 `lxl8800/Victory-Control-Center`，也可指定 `-Repository`。顶部「查看项目更新」打开 Releases；「版本与文件」可查看项目主页或检查并更新 VCC。更新仅替换 EXE，保留设置与第三方组件。若仓库为私有，需有访问权限才能通过浏览器下载；匿名 API 更新需公开可访问的 Releases。
 
 ## 项目结构
 
@@ -67,8 +67,8 @@ powershell.exe -NoProfile -File .\src\Publish.ps1 -OutputDirectory "$env:TEMP\VC
 | src/PerformanceReport.cs | 日志性能统计 |
 | src/ModernDialog.cs, LauncherResources.cs, UiStyle.cs | UI 资源、共享窗口样式与统一弹窗 |
 | src/LauncherPageTests.cs | 专用七页回归测试（仅测试构建编译） |
-| src/VCC.ico | 唯一的 VCC 半透明毛玻璃渐变 V 图标（随源码提交） |
-| src/MiamiBanner.jpg, LauncherBanner.cs | 首页夕阳插画资源与渐变遮罩（编入 EXE） |
+| src/VCC.ico | 唯一的 VCC 透明玻璃渐变 V 图标（随源码提交） |
+| src/MiamiBanner.jpg, LauncherBanner.cs | 2508 × 627 高清夕阳横幅与渐变遮罩（编入 EXE） |
 | src/Build.ps1, Test.ps1, Publish.ps1 | 统一构建、测试、可选打包 |
 
 AI 二次开发请先阅读 [AGENTS.md](AGENTS.md)，版本历史见 [CHANGELOG.md](CHANGELOG.md)。

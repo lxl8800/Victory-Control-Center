@@ -31,11 +31,6 @@ sealed partial class LauncherWindow {
     VictoryCapabilities capabilities=new VictoryCapabilities();
     BackgroundWorker updateWorker;
     string cacheNotice="缓存管理 · 更新不会主动清理缓存";
-    readonly string[] consoles={"series-x","series-s"};
-    readonly string[] resolutions={"1440","1080to1440","4k"};
-    readonly string[] dlsses={"quality","balanced","performance","ultraperformance","dlaa","off"};
-    readonly string[] types={"auto","dlss","fsr","fsr4"};
-    readonly string[] caps={"1000","30","60","120"};
     T Find<T>(string n) where T:FrameworkElement{
         var c=window.FindName(n) as T;
         if(c==null)throw new InvalidOperationException("Missing XAML element: "+n);
@@ -56,14 +51,15 @@ sealed partial class LauncherWindow {
         console=Find<ComboBox>("ConsoleMode");res=Find<ComboBox>("Resolution");dlss=Find<ComboBox>("DlssMode");
         fgType=Find<ComboBox>("FrameType");framegen=Find<ComboBox>("FrameCount");fps=Find<ComboBox>("FrameLimit");
         preload=Find<CheckBox>("Preload");mnk=Find<CheckBox>("MouseKeyboard");
-        preload.ToolTip="启动游戏前使用当前画质设置预编译着色器；独立全量编译请使用下方按钮。";
-        framegen.ToolTip="推荐值根据本机 GPU 世代与显存决定；更高倍数需要兼容层与硬件支持。";
-        Fill(console,"Series X · 高画质","Series S · 性能优先");
-        Fill(res,"1440P · 原生输出","1080P 场景 → 1440P 输出","4K · 主机原始输出");
-        Fill(dlss,"质量 Quality","平衡 Balanced","性能 Performance","超级性能 Ultra Performance","DLAA · 原生抗锯齿","关闭 Off");
-        Fill(fgType,"自动 Auto","NVIDIA DLSS 插帧","FSR 3 插帧（需 DLSS）","PC FSR / FSR 4（实验）");
-        Fill(framegen,"关闭","2X","3X","4X","5X","6X");
-        Fill(fps,"无上限","30 FPS","60 FPS","120 FPS");
+        preload.ToolTip="勾选后，每次启动都会主动请求预编译。未勾选时，兼容层仍可能在首次启动或缓存缺失时自动预热。";
+        framegen.ToolTip="高倍数需要硬件和兼容层支持。开启后若出现闪黑、卡顿或操作延迟，可先关闭插帧对照。";
+        fps.ToolTip="帧率波动明显时，可以试一个游戏能持续达到的上限。";
+        Fill(console,GraphicsOptions.ConsoleModes,"Series X · 画质优先","Series S · 负载较低");
+        Fill(res,GraphicsOptions.Resolutions,"1440P · 原生输出","1080P 场景 → 1440P（较省）","4K · 更清晰、负载更高");
+        Fill(dlss,GraphicsOptions.DlssModes,"质量 Quality（更清晰）","平衡 Balanced（画质与帧率折中）","性能 Performance（更省）","超级性能 Ultra Performance（最省）","DLAA（原生抗锯齿）","关闭 Off（不用 DLSS）");
+        Fill(fgType,GraphicsOptions.FrameTypes,"自动 Auto","NVIDIA DLSS 插帧","FSR 3 插帧（需 DLSS）","PC FSR / FSR 4（实验）");
+        Fill(framegen,GraphicsOptions.FrameCounts,"关闭（便于排查卡顿或闪黑）","2X（可先试）","3X","4X","5X","6X");
+        Fill(fps,GraphicsOptions.FrameLimits,"无上限","30 FPS","60 FPS","120 FPS");
         Find<Button>("Minimize").Click+=delegate{window.WindowState=WindowState.Minimized;};
         Find<Button>("Maximize").Click+=delegate{window.WindowState=window.WindowState==WindowState.Maximized?WindowState.Normal:WindowState.Maximized;};
         Find<Button>("CloseWindow").Click+=delegate{window.Close();};
@@ -107,42 +103,58 @@ sealed partial class LauncherWindow {
         window.Closed+=delegate{runtime.StopTimer();DisposeTray();};
         busy=false;UpdateOptions();RefreshBinary();WireNavigation();InitVccUpdate();if(!testMode)SavePreferencesQuietly();
     }
-    void Fill(ComboBox c,params string[] items){foreach(var item in items)c.Items.Add(new ComboBoxItem{Content=item});c.SelectedIndex=0;}
+    void Fill<T>(ComboBox c,T[] values,params string[] labels){
+        if(values.Length!=labels.Length)throw new ArgumentException("画质选项和显示名称数量不一致："+c.Name);
+        for(int i=0;i<values.Length;i++)c.Items.Add(new ComboBoxItem{Tag=values[i],Content=labels[i]});
+        c.SelectedIndex=0;
+    }
     string Get(Dictionary<string,string> d,string key,string fallback){string v;return d.TryGetValue(key,out v)?v:fallback;}
-    void Select(ComboBox c,string[] values,string value){int i=Array.IndexOf(values,value);if(i>=0)c.SelectedIndex=i;}
+    void Select(ComboBox c,object value){
+        foreach(ComboBoxItem item in c.Items)if(Equals(item.Tag,value)){c.SelectedItem=item;return;}
+    }
+    T Choice<T>(ComboBox c){return (T)((ComboBoxItem)c.SelectedItem).Tag;}
     void Defaults(){ApplyGraphicsOnly(hardware.Recommend());}
     void LoadLegacyMenu(){
         var d=Program.ReadSettings(Program.MenuPath);
-        Select(console,consoles,Get(d,"VICTORY_MENU_CONSOLE","series-s"));
-        Select(res,resolutions,Get(d,"VICTORY_MENU_RES","1440"));
-        Select(dlss,dlsses,Get(d,"VICTORY_MENU_DLSS","balanced"));
-        Select(fgType,types,Get(d,"VICTORY_MENU_FG_TYPE","dlss"));
-        int f;if(Int32.TryParse(Get(d,"VICTORY_MENU_FRAMEGEN","2"),out f)&&f>=0&&f<=6)framegen.SelectedIndex=f==0?0:Math.Max(1,f-1);
-        Select(fps,caps,Get(d,"VICTORY_MENU_FPS","1000"));mnk.IsChecked=Get(d,"VICTORY_MNK","0")=="1";
+        Select(console,Get(d,"VICTORY_MENU_CONSOLE","series-s"));
+        Select(res,Get(d,"VICTORY_MENU_RES","1440"));
+        Select(dlss,Get(d,"VICTORY_MENU_DLSS","balanced"));
+        Select(fgType,Get(d,"VICTORY_MENU_FG_TYPE","dlss"));
+        int f;if(Int32.TryParse(Get(d,"VICTORY_MENU_FRAMEGEN","2"),out f))Select(framegen,f==1?2:f);
+        Select(fps,Get(d,"VICTORY_MENU_FPS","1000"));mnk.IsChecked=Get(d,"VICTORY_MNK","0")=="1";
     }
     void UpdateOptions(){
         if(busy)return;busy=true;
-        bool s=console.SelectedIndex==1;
-        if(s){if(res.Items.Count==3){seriesXRes=Math.Max(0,res.SelectedIndex);res.Items.Add("1080P · Series S 固定输出");}res.SelectedIndex=3;}
-        else if(res.Items.Count==4){res.SelectedIndex=seriesXRes;res.Items.RemoveAt(3);}
-        else if(res.SelectedIndex>=0)seriesXRes=res.SelectedIndex;
+        bool s=Choice<string>(console)=="series-s";
+        int fixedOutput=GraphicsOptions.Resolutions.Length;
+        if(s){
+            if(res.Items.Count==fixedOutput){seriesXRes=res.SelectedIndex;res.Items.Add(new ComboBoxItem{Content="1080P · Series S 固定输出"});}
+            res.SelectedIndex=fixedOutput;
+        }else if(res.Items.Count>fixedOutput){res.SelectedIndex=seriesXRes;res.Items.RemoveAt(fixedOutput);}
+        else seriesXRes=res.SelectedIndex;
         res.IsEnabled=!s;
-        if(s&&dlss.SelectedIndex==4)dlss.SelectedIndex=0;
-        bool pcFsr=fgType.SelectedIndex==3;
-        if(pcFsr)dlss.SelectedIndex=5;
+        string frameType=Choice<string>(fgType);
+        bool pcFsr=frameType=="fsr4";
+        if(pcFsr)Select(dlss,"off");
+        else if(s&&Choice<string>(dlss)=="dlaa")Select(dlss,"quality");
         dlss.IsEnabled=!pcFsr;
-        bool off=dlss.SelectedIndex==5,dlaa=dlss.SelectedIndex==4;
-        if(!pcFsr&&(off||(dlaa&&fgType.SelectedIndex!=1)))framegen.SelectedIndex=0;
-        if((fgType.SelectedIndex==2||pcFsr)&&framegen.SelectedIndex>1)framegen.SelectedIndex=1;
-        framegen.IsEnabled=pcFsr||(!off&&(!dlaa||fgType.SelectedIndex==1));fgType.IsEnabled=true;
+        string dlssMode=Choice<string>(dlss);
+        bool off=dlssMode=="off",dlaa=dlssMode=="dlaa";
+        framegen.IsEnabled=pcFsr||(!off&&(!dlaa||frameType=="dlss"));
+        if(!framegen.IsEnabled)Select(framegen,0);
+        else if((frameType=="fsr"||pcFsr)&&Choice<int>(framegen)>2)Select(framegen,2);
         var suggested=hardware.Recommend();
-        string mode=(s?"1080P 输出":"Series X · "+(res.SelectedIndex==2?"4K 输出":res.SelectedIndex==1?"1080P 场景 → 1440P":"1440P 输出"))+" · "+(pcFsr?"PC FSR 实验模式（上游固定 Quality）":off?(s?"游戏自身缩放（720P 场景）":"游戏自身缩放"):(s?"DLSS "+Program.SizeFor(dlsses[dlss.SelectedIndex])+"P 场景":"DLSS "+dlsses[dlss.SelectedIndex]));
-        hint.Text=mode+" | "+(pcFsr?"实验路径，不保证可用；与 FSR 3 组件不同，可能黑屏或闪退。":hardware.RecommendationReason());
+        string reason=hardware.RecommendationReason(suggested);
+        string output=Choice<string>(res);
+        string mode=(s?"1080P 输出":"Series X · "+(output=="4k"?"4K 输出":output=="1080to1440"?"1080P 场景 → 1440P":"1440P 输出"))+" · "+(pcFsr?"PC FSR 实验模式（上游固定 Quality）":off?(s?"游戏自身缩放（720P 场景）":"游戏自身缩放"):(s?"DLSS "+Program.SizeFor(dlssMode)+"P 场景":"DLSS "+dlssMode));
+        hint.Text=mode+" | "+(pcFsr?"实验路径，不保证可用；与 FSR 3 组件不同，可能黑屏或闪退。":reason);
         RefreshGraphicsComponents();
         hardwareStatus.Text=hardware.Footer;hardwareStatus.ToolTip=hardware.Details;
         hardwareStatus.Foreground=UiStyle.Brush(hardware.Gpu==null||hardware.Gpu.Integrated?"#E7BB79":"#A8E05F");
         hardwarePreset.Text=(autoGraphics?"自动配置":"手动设置")+" · 推荐 "+(suggested.ConsoleMode=="series-s"?"1080P":suggested.Resolution=="4k"?"4K":"1440P")+" / "+(suggested.Dlss=="off"?"游戏自身缩放":"DLSS "+suggested.Dlss)+" / "+(suggested.FrameCount==0?"关闭插帧":(suggested.FrameType=="fsr"?"FSR 3 ":"DLSS ")+suggested.FrameCount+"X");
-        hardwarePreset.ToolTip=hardware.RecommendationReason();Find<TextBlock>("HomeGraphics").Text=mode+" · "+(framegen.SelectedIndex==0?"插帧关闭":(framegen.SelectedIndex+1)+"X 插帧");
+        hardwarePreset.ToolTip=reason;
+        int frames=Choice<int>(framegen);
+        Find<TextBlock>("HomeGraphics").Text=mode+" · "+(frames==0?"插帧关闭":frames+"X 插帧");
         busy=false;RefreshCapabilityUi();if(runtime!=null)RefreshState();
     }
     string GameFile(){try{return String.IsNullOrWhiteSpace(game.Text)?"":Path.Combine(game.Text.Trim(),Program.GameName);}catch{return "";}}
@@ -169,8 +181,9 @@ sealed partial class LauncherWindow {
         string problem=p!=null?capabilities.PlayProblem(p):capabilities.CommandProblem(cmd,all);
         if(problem!=""){Error(problem);return false;}return true;
     }
-    void SetChoice(ComboBox combo,int i,bool available){
-        if(i<combo.Items.Count){var item=combo.Items[i] as ComboBoxItem;if(item!=null)item.IsEnabled=available;}
+    void SetSupportedValues(ComboBox combo,string flag,bool known){
+        foreach(ComboBoxItem item in combo.Items)
+            if(item.Tag is string)item.IsEnabled=!known||capabilities.Value(flag,(string)item.Tag);
     }
     void RefreshCapabilityUi(){
         bool known=capabilities.Known&&VictoryUpdater.EqualHash(capabilities.Hash,binary.Hash);
@@ -179,12 +192,14 @@ sealed partial class LauncherWindow {
         var graphics=Find<TextBlock>("CapabilityWarning");
         graphics.Text=known?capabilities.PlayProblem(CapturePreferences()):"尚未确认当前兼容层参数；启动前将检查。";
         if(graphics.Text=="")graphics.Text="当前画质参数均在兼容层帮助中声明（不代表运行一定成功）。";
-        SetChoice(console,1,!known||capabilities.Flag("--series-s"));
-        for(int i=0;i<resolutions.Length;i++)SetChoice(res,i,!known||capabilities.Value("--res",resolutions[i]));
-        for(int i=0;i<dlsses.Length;i++)SetChoice(dlss,i,!known||capabilities.Value("--dlss",dlsses[i]));
-        for(int i=0;i<types.Length;i++)SetChoice(fgType,i,!known||capabilities.Value("--fg-type",types[i]));
-        for(int i=1;i<framegen.Items.Count;i++)SetChoice(framegen,i,!known||capabilities.Flag("--framegen"));
-        for(int i=0;i<caps.Length;i++)SetChoice(fps,i,!known||capabilities.Value("--fps",caps[i]));
+        foreach(ComboBoxItem item in console.Items)
+            if(Equals(item.Tag,"series-s"))item.IsEnabled=!known||capabilities.Flag("--series-s");
+        SetSupportedValues(res,"--res",known);
+        SetSupportedValues(dlss,"--dlss",known);
+        SetSupportedValues(fgType,"--fg-type",known);
+        foreach(ComboBoxItem item in framegen.Items)
+            if((int)item.Tag>0)item.IsEnabled=!known||capabilities.Flag("--framegen");
+        SetSupportedValues(fps,"--fps",known);
         preload.IsEnabled=!known||capabilities.Flag("--preload");
         Find<Button>("ExperimentalFsr").IsEnabled=!known||capabilities.Value("--fg-type","fsr4");
     }
@@ -209,13 +224,12 @@ sealed partial class LauncherWindow {
         status.Text=!binary.Usable?binary.Error+" · 可点击更新兼容层。":g?"已检测到游戏主程序 · 画质设置已独立保存在启动器。":"请选择自己的游戏数据目录后启动。";
     }
     LauncherPreferences CapturePreferences(){
-        int n=console.SelectedIndex==1?seriesXRes:res.SelectedIndex;
-        return new LauncherPreferences{GameDirectory=game.Text.Trim(),ConsoleMode=consoles[console.SelectedIndex],Resolution=resolutions[Math.Max(0,Math.Min(2,n))],Dlss=dlsses[dlss.SelectedIndex],FrameType=types[fgType.SelectedIndex],FrameCount=framegen.SelectedIndex==0?0:framegen.SelectedIndex+1,Fps=caps[fps.SelectedIndex],Preload=preload.IsChecked==true,MouseKeyboard=mnk.IsChecked==true,AutoGraphics=autoGraphics};
+        return new LauncherPreferences{GameDirectory=game.Text.Trim(),ConsoleMode=Choice<string>(console),Resolution=Choice<string>(res)??GraphicsOptions.Resolutions[seriesXRes],Dlss=Choice<string>(dlss),FrameType=Choice<string>(fgType),FrameCount=Choice<int>(framegen),Fps=Choice<string>(fps),Preload=preload.IsChecked==true,MouseKeyboard=mnk.IsChecked==true,AutoGraphics=autoGraphics};
     }
     void ApplyPreferences(LauncherPreferences p){
-        autoGraphics=p.AutoGraphics;game.Text=p.GameDirectory??"";seriesXRes=Math.Max(0,Array.IndexOf(resolutions,p.Resolution));Select(console,consoles,p.ConsoleMode);Select(res,resolutions,p.Resolution);
-        Select(dlss,dlsses,p.Dlss);Select(fgType,types,p.FrameType);Select(fps,caps,p.Fps);
-        if(p.FrameCount>=0&&p.FrameCount<=6)framegen.SelectedIndex=p.FrameCount==0?0:Math.Max(1,p.FrameCount-1);
+        autoGraphics=p.AutoGraphics;game.Text=p.GameDirectory??"";seriesXRes=Math.Max(0,Array.IndexOf(GraphicsOptions.Resolutions,p.Resolution));
+        Select(console,p.ConsoleMode);Select(res,p.Resolution);Select(dlss,p.Dlss);
+        Select(fgType,p.FrameType);Select(fps,p.Fps);Select(framegen,p.FrameCount);
         preload.IsChecked=p.Preload;mnk.IsChecked=p.MouseKeyboard;
     }
     void QueueSave(){if(busy||testMode||saveTimer==null)return;saveTimer.Stop();saveTimer.Start();}
@@ -312,7 +326,7 @@ sealed partial class LauncherWindow {
     bool perfLoading=false,perfSelecting=false;
     PerformanceReport perfReport;
     string perfPath="";
-    internal const string VideoDemoUrl="https://www.bilibili.com/video/BV1D81uzkEut/";
+    internal const string VideoDemoUrl="https://www.bilibili.com/video/BV1s61XzRENf";
     void On(string name,Action action){Find<Button>(name).Click+=delegate{action();};}
     void WireNavigation(){
         var shortcuts=new[]{"","HomeGraphicsNav","HomeCache","HomeDiagnostics","HomePerformance","HomeTasks","HomeVersion"};
@@ -501,12 +515,13 @@ sealed partial class LauncherWindow {
     void OpenUrl(){try{Process.Start(VictoryUpdater.Repo+"/releases/latest");}catch(Exception e){Error(e.Message);}}
     void Error(string m){ModernDialog.Show(window,m,"Victory Control Center",MessageBoxButton.OK,MessageBoxImage.Warning);}
     internal int Run(bool test){
+        var app=new Application{ShutdownMode=test?ShutdownMode.OnLastWindowClose:ShutdownMode.OnExplicitShutdown};
+        app.Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)]=LauncherResources.ScrollBarStyle;
 #if VCC_PAGE_TESTS
-        if(test)return RunPageTests();
+        if(test)return RunPageTests(app);
 #else
         if(test)throw new InvalidOperationException("Run src/Test.ps1 -WithVictory to build the page-test executable.");
 #endif
-        var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
         window.Loaded+=delegate{InitTray();};
         return app.Run(window);
     }

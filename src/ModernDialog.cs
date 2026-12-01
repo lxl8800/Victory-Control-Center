@@ -16,6 +16,7 @@ static class ModernDialog {
         internal MessageBoxResult Result;
         internal Button Accept,Reject;
         internal Dialog(Window owner,string message,string title,MessageBoxButton buttons,MessageBoxImage image){
+            if(Application.Current==null)Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)]=LauncherResources.ScrollBarStyle;
             bool ask=buttons==MessageBoxButton.YesNo||buttons==MessageBoxButton.YesNoCancel||buttons==MessageBoxButton.OKCancel;
             Result=buttons==MessageBoxButton.YesNo?MessageBoxResult.No:ask?MessageBoxResult.Cancel:MessageBoxResult.OK;
             Title=title;ShowInTaskbar=false;ResizeMode=ResizeMode.NoResize;WindowStyle=WindowStyle.None;AllowsTransparency=true;Background=Brushes.Transparent;

@@ -17,6 +17,12 @@ try{
         $victory=Join-Path $root 'victory.exe'
         if(!(Test-Path -LiteralPath $victory -PathType Leaf)){throw 'WithVictory requires a local, trusted victory.exe.'}
         Copy-Item -LiteralPath $victory -Destination $work
+        $verified=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'VictoryNvidiaLauncher\release-verification.txt'
+        if(Test-Path -LiteralPath $verified -PathType Leaf){
+            $hash=(Get-FileHash -LiteralPath (Join-Path $work 'victory.exe') -Algorithm SHA256).Hash
+            $entry=Get-Content -LiteralPath $verified | Where-Object {$_ -match ('^[A-Za-z0-9][A-Za-z0-9._-]{0,100}\t'+$hash+'$')} | Select-Object -First 1
+            if($entry){Set-Content -LiteralPath (Join-Path $env:VCC_TEST_STATE 'release-verification.txt') -Value $entry -Encoding ASCII}
+        }
         $tests+=@('--check','--capability-test','--diagnostic-test','--cache-test','--hardware-test','--update-test','--runtime-test','--ui-test')
     }
     if($Online -and !$WithVictory){throw "Online requires WithVictory."}
@@ -27,7 +33,10 @@ try{
         Write-Host "$arg EXIT=$($p.ExitCode)"
         if($arg -eq '--ui-test' -and (Test-Path (Join-Path $work 'ui-test.txt'))){Get-Content -LiteralPath (Join-Path $work 'ui-test.txt') -Encoding UTF8}
         if($p.ExitCode -ne 0){
-            $log=Join-Path $work 'ui-test.txt';if(Test-Path -LiteralPath $log){Get-Content -LiteralPath $log}
+            if($arg -ne '--ui-test'){
+                $log=Join-Path $work ($arg.Substring(2)+'.txt')
+                if(Test-Path -LiteralPath $log){Get-Content -LiteralPath $log -Encoding UTF8}
+            }
             throw "Test failed: $arg"
         }
     }

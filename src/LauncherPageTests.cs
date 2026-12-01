@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -25,6 +26,12 @@ sealed partial class LauncherWindow {
             var child=FindChild<T>(VisualTreeHelper.GetChild(root,i),match);if(child!=null)return child;
         }
         return null;
+    }
+    static ScrollBar CheckSlimScroll(ScrollViewer viewer,string name){
+        var bar=viewer==null?null:viewer.Template.FindName("PART_VerticalScrollBar",viewer) as ScrollBar;
+        Check(bar!=null&&bar.Style==LauncherResources.ScrollBarStyle&&bar.Width==7&&bar.ActualWidth<=7.01
+            &&bar.Background is SolidColorBrush&&((SolidColorBrush)bar.Background).Color.A==0,name+" uses the shared transparent 7 DIP scrollbar");
+        return bar;
     }
     void WaitFor(Func<bool> done,string label){
         var clock=Stopwatch.StartNew();
@@ -56,7 +63,7 @@ sealed partial class LauncherWindow {
         }
         Click("NavHome");game.Text="";Check(!launch.IsEnabled&&!precompile.IsEnabled&&placeholder.Visibility==Visibility.Visible,"Missing game guard");
         game.Text=fixture;Check(launch.IsEnabled&&precompile.IsEnabled&&placeholder.Visibility==Visibility.Collapsed,"Game directory state");
-        Check(VideoDemoUrl=="https://www.bilibili.com/video/BV1D81uzkEut/"&&Find<Button>("VideoDemo").IsEnabled,"Video demo URL");
+        Check(VideoDemoUrl=="https://www.bilibili.com/video/BV1s61XzRENf"&&Find<Button>("VideoDemo").IsEnabled,"Video demo URL");
         Click("ProjectUpdates");Check(testProjectUrl==VccUpdater.ProjectUrl(true),"Header project updates link");
         double savedWidth=window.Width;window.Width=window.MinWidth;window.UpdateLayout();
         var projectButton=Find<Button>("ProjectUpdates");
@@ -64,18 +71,38 @@ sealed partial class LauncherWindow {
         var projectBounds=projectButton.TransformToAncestor(view).TransformBounds(new Rect(new Point(0,0),projectButton.RenderSize));
         var launchBounds=launchButton.TransformToAncestor(view).TransformBounds(new Rect(new Point(0,0),launchButton.RenderSize));
         Check(projectBounds.Width>=110&&projectBounds.Right<=launchBounds.Left&&launchBounds.Right<=view.ActualWidth,"Header buttons fit minimum width");
+        Snapshot(view,"page-Home-min-width.png");
         window.Width=savedWidth;window.UpdateLayout();
         results.Add("PASS HOME: seven navigation buttons, six home shortcuts, launch protection, video and project release URL; header fits minimum width.");
         Check(Find<Border>("HomeHero").Background is DrawingBrush&&window.FindName("HeroIcon")==null,"Illustrated hero with no large icon");
+        var banner=LauncherResources.LoadBanner();
+        Check(banner.PixelWidth>=2400&&banner.PixelHeight>=600&&Math.Abs((double)banner.PixelWidth/banner.PixelHeight-4.0)<0.05,"Embedded panoramic HD artwork");
+        Check(RenderOptions.GetBitmapScalingMode(Find<Border>("HomeHero"))==BitmapScalingMode.HighQuality,"High quality banner scaling");
         var themeArt=new FormatConvertedBitmap((BitmapSource)window.Icon,PixelFormats.Bgra32,null,0);
-        var corner=new byte[4];var glass=new byte[4];
+        var corner=new byte[4];var glass=new byte[4];var mark=new byte[4];
         themeArt.CopyPixels(new Int32Rect(0,0,1,1),corner,4,0);
         themeArt.CopyPixels(new Int32Rect(128,128,1,1),glass,4,0);
-        Check(corner[3]==0&&glass[3]>0&&glass[3]<255,"Transparent glass icon");
+        themeArt.CopyPixels(new Int32Rect(128,180,1,1),mark,4,0);
+        Check(corner[3]==0&&glass[3]>0&&glass[3]<40&&mark[3]>=240,"Clear glass center and solid gradient mark");
         var scroll=Find<ScrollViewer>("PageScroll");scroll.ApplyTemplate();
-        var bar=(System.Windows.Controls.Primitives.ScrollBar)scroll.Template.FindName("PART_VerticalScrollBar",scroll);
-        window.UpdateLayout();Check(bar!=null&&bar.Width==7&&bar.ActualWidth<=7.01,"Slim scrollbar actual width "+(bar==null?-1:bar.ActualWidth));if(scroll.ScrollableHeight>0){scroll.ScrollToEnd();window.UpdateLayout();Check(scroll.VerticalOffset>0,"Scrollbar scroll to end");scroll.ScrollToTop();window.UpdateLayout();Check(scroll.VerticalOffset<0.01,"Scrollbar scroll to top");}
-        results.Add("PASS THEME: embedded illustration, removed large hero icon, semi-transparent glass icon, slim scrollbar.");
+        double savedHeight=window.Height;window.Width=window.MinWidth;window.Height=window.MinHeight;window.UpdateLayout();
+        var nav=Find<ScrollViewer>("NavScroll");
+        Check(CheckSlimScroll(nav,"Navigation").IsVisible&&nav.ScrollableHeight>0,"Navigation overflows with a slim scrollbar");
+        nav.ScrollToEnd();window.UpdateLayout();Check(nav.VerticalOffset>0,"Navigation scrolls to end");nav.ScrollToTop();
+        Click("NavGraphics");window.UpdateLayout();
+        Check(CheckSlimScroll(scroll,"Main page").IsVisible,"Visible main page scrollbar");
+        scroll.ScrollToEnd();window.UpdateLayout();Check(scroll.VerticalOffset>0,"Page scrolls to end");
+        scroll.ScrollToTop();window.UpdateLayout();Check(scroll.VerticalOffset<0.01,"Page scrolls to top");
+        Snapshot(view,"page-Graphics-min-size.png");
+        window.Width=savedWidth;window.Height=savedHeight;window.UpdateLayout();
+        double savedDropHeight=dlss.MaxDropDownHeight;dlss.MaxDropDownHeight=135;dlss.IsDropDownOpen=true;
+        var popup=(Popup)dlss.Template.FindName("PART_Popup",dlss);
+        WaitFor(delegate{return popup.Child.IsVisible;},"DLSS popup");
+        var dropScroll=FindChild<ScrollViewer>(popup.Child,delegate{return true;});
+        ((FrameworkElement)popup.Child).UpdateLayout();
+        Check(CheckSlimScroll(dropScroll,"Dropdown").IsVisible,"Dropdown scrollbar appears on overflow");
+        dlss.IsDropDownOpen=false;dlss.MaxDropDownHeight=savedDropHeight;
+        results.Add("PASS THEME: embedded HD panorama, clear glass icon, and slim transparent scrollbars in the navigation, page and dropdown.");
         Click("NavGraphics");preload.IsChecked=true;mnk.IsChecked=true;
         Click("PresetFast");var p=CapturePreferences();
         Check(p.ConsoleMode=="series-s"&&p.Dlss=="performance"&&p.FrameCount==2&&p.GameDirectory==fixture&&p.Preload&&p.MouseKeyboard,"Fast preset retains paths");
@@ -172,8 +199,7 @@ sealed partial class LauncherWindow {
         testConfirmTrayExit=null;testTrayExitReady=null;DisposeTray();RestoreFromTray();
         results.Add("PASS TRAY: actual close button and system close, restore, running task confirmation/cancel, confirmed process-tree termination and log flush, idle exit.");
     }
-    int RunPageTests(){
-        var app=new Application();
+    int RunPageTests(Application app){
         {
             window.Loaded+=delegate{
                 window.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(delegate{
@@ -192,7 +218,6 @@ sealed partial class LauncherWindow {
                         ApplyPreset(2);p=CapturePreferences();if(p.ConsoleMode!="series-x"||p.Dlss!="balanced"||p.FrameCount!=2)throw new Exception("Quality preset");
                         hardware.Gpu.SharedBudgetKnown=false;Defaults();if(CapturePreferences().ConsoleMode!="series-s"||!hardwarePreset.Text.Contains("1080P"))throw new Exception("Shared budget fallback");
                         hardware.Gpu.SharedBudgetKnown=true;Defaults();
-                        if(Find<Button>("VideoDemo")==null||VideoDemoUrl!="https://www.bilibili.com/video/BV1D81uzkEut/")throw new Exception("Video link");
                         console.SelectedIndex=0;res.SelectedIndex=2;console.SelectedIndex=1;if(res.SelectedIndex!=3||seriesXRes!=2)throw new Exception("Series S output validation");
                         console.SelectedIndex=0;if(res.SelectedIndex!=2||res.Items.Count!=3)throw new Exception("Series X resolution restore");
                         hardware=new HardwareProfile{Gpu=new GraphicsAdapter{Name="AMD Radeon RX 7800 XT",Vendor=0x1002,MemoryKnown=true,Dedicated=16*HardwareProfile.GB},Ram=32*HardwareProfile.GB};Defaults();
@@ -206,6 +231,9 @@ sealed partial class LauncherWindow {
                         var taskView=window.OwnedWindows[0];taskView.UpdateLayout();
                         var taskElement=(FrameworkElement)taskView.Content;
                         if(taskElement.ActualHeight<200||taskElement.ActualWidth<300)throw new Exception("Task view layout");
+                        var logBox=FindChild<TextBox>(taskElement,box=>box.AcceptsReturn);
+                        logBox.Text=String.Join("\n",new string[100]);taskView.UpdateLayout();
+                        Check(CheckSlimScroll(FindChild<ScrollViewer>(logBox,delegate{return true;}),"Task log").IsVisible,"Task log overflows with a slim scrollbar");
                         Snapshot(taskElement,"task-preview.png");taskView.Close();
                         var cacheView=new CacheWindow(window,delegate{return "";},delegate{return binary;},delegate{return false;},delegate{},delegate{},true);cacheView.Show();cacheView.UpdateLayout();
                         var cacheElement=(FrameworkElement)cacheView.Content;

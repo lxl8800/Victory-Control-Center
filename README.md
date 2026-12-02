@@ -4,7 +4,7 @@
 
 VCC 是面向社区 [Darner（原 VIctory-NVIDIA）](https://codeberg.org/TrustNo1-Coder/Darner) 兼容层的独立可视化设置与运行管理工具，使用 C# / WPF。
 
-**[视频演示（哔哩哔哩）](https://www.bilibili.com/video/BV1D81uzkEut/)** · **[项目主页](https://github.com/lxl8800/Victory-Control-Center)** · **[下载与版本更新](https://github.com/lxl8800/Victory-Control-Center/releases/latest)**
+**[视频演示（哔哩哔哩）](https://www.bilibili.com/video/BV1s61XzRENf)** · **[项目主页](https://github.com/lxl8800/Victory-Control-Center)** · **[下载与版本更新](https://github.com/lxl8800/Victory-Control-Center/releases/latest)**
 
 ## 核心功能
 
@@ -67,7 +67,7 @@ powershell.exe -NoProfile -File .\src\Publish.ps1 -OutputDirectory "$env:TEMP\VC
 | src/PerformanceReport.cs | 日志性能统计 |
 | src/ModernDialog.cs, LauncherResources.cs, UiStyle.cs | UI 资源、共享窗口样式与统一弹窗 |
 | src/LauncherPageTests.cs | 专用七页回归测试（仅测试构建编译） |
-| src/VCC.ico | 唯一的 VCC 半透明毛玻璃渐变 V 图标（随源码提交） |
+| src/VCC.ico | 唯一的 VCC 透明玻璃渐变 V 图标（随源码提交） |
 | src/MiamiBanner.jpg, LauncherBanner.cs | 2508 × 627 高清夕阳横幅与渐变遮罩（编入 EXE） |
 | src/Build.ps1, Test.ps1, Publish.ps1 | 统一构建、测试、可选打包 |
 

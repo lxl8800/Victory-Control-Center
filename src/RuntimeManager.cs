@@ -380,7 +380,7 @@ sealed class TaskWindow:Window {
         var top=new StackPanel{Margin=new Thickness(0,0,0,13)};Grid.SetRow(top,0);root.Children.Add(top);
         heading=UiStyle.Text("任务管理",21,"#A8E05F");heading.FontWeight=FontWeights.Bold;top.Children.Add(heading);
         detail=UiStyle.Text("",14,"#E9ECEF");detail.Margin=new Thickness(0,8,0,7);top.Children.Add(detail);
-        progress=new ProgressBar{Height=7,Minimum=0,Maximum=100,Background=UiStyle.Brush("#30353E"),Foreground=UiStyle.Brush("#A8E05F")};top.Children.Add(progress);
+        progress=new ProgressBar{Height=5,Minimum=0,Maximum=100,BorderThickness=new Thickness(0),Background=Brushes.Transparent,Foreground=UiStyle.Brush("#A8E05F")};top.Children.Add(progress);
         elapsed=UiStyle.Text("",12,"#A0A7B2");elapsed.Margin=new Thickness(0,7,0,0);top.Children.Add(elapsed);
         var processBox=new StackPanel{Margin=new Thickness(0,0,0,12)};Grid.SetRow(processBox,1);root.Children.Add(processBox);
         processBox.Children.Add(UiStyle.Text("检测到的进程（选择后可结束）",12,"#A0A7B2"));

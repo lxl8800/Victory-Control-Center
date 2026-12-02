@@ -13,7 +13,7 @@ static class ReleasePicker {
         var panel=new Grid{Margin=new Thickness(20)};view.Content=panel;
         foreach(var h in new[]{GridLength.Auto,GridLength.Auto,GridLength.Auto,new GridLength(1,GridUnitType.Star),GridLength.Auto})panel.RowDefinitions.Add(new RowDefinition{Height=h});
         var title=new TextBlock{Text="兼容层正式版本",FontSize=22,FontWeight=FontWeights.Bold,Foreground=UiStyle.Brush("#A8E05F")};panel.Children.Add(title);
-        var current=new TextBlock{Text="本机："+(local==null||!local.Usable?"未安装":local.Verified?local.Tag:"手动版本")+" · 仅列出可校验的正式发布",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,8,0,12),Foreground=UiStyle.Brush("#B8C3CE")};Grid.SetRow(current,1);panel.Children.Add(current);
+        var current=new TextBlock{Text="本机："+(local==null||!local.Usable?"未安装":local.Verified?local.Tag:"手动版本")+" · 安装 Darner 时会自动迁移旧设置、存档和缓存。",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,8,0,12),Foreground=UiStyle.Brush("#B8C3CE")};Grid.SetRow(current,1);panel.Children.Add(current);
         var combo=new ComboBox{Margin=new Thickness(0,0,0,12),MinHeight=38};
         var style=owner.TryFindResource(typeof(ComboBox)) as Style;if(style!=null)combo.Style=style;
         foreach(var r in releases)combo.Items.Add(new ComboBoxItem{Content=r.Tag+"  ·  "+(r.Size/1048576.0).ToString("0.0")+" MiB"+(local!=null&&VictoryUpdater.EqualHash(local.Hash,r.Hash)?" · 当前版本":""),Tag=r});

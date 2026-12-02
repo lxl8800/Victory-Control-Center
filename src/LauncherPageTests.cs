@@ -64,9 +64,13 @@ sealed partial class LauncherWindow {
         var projectBounds=projectButton.TransformToAncestor(view).TransformBounds(new Rect(new Point(0,0),projectButton.RenderSize));
         var launchBounds=launchButton.TransformToAncestor(view).TransformBounds(new Rect(new Point(0,0),launchButton.RenderSize));
         Check(projectBounds.Width>=110&&projectBounds.Right<=launchBounds.Left&&launchBounds.Right<=view.ActualWidth,"Header buttons fit minimum width");
+        Snapshot(view,"page-Home-min-width.png");
         window.Width=savedWidth;window.UpdateLayout();
         results.Add("PASS HOME: seven navigation buttons, six home shortcuts, launch protection, video and project release URL; header fits minimum width.");
         Check(Find<Border>("HomeHero").Background is DrawingBrush&&window.FindName("HeroIcon")==null,"Illustrated hero with no large icon");
+        var banner=LauncherResources.LoadBanner();
+        Check(banner.PixelWidth>=2400&&banner.PixelHeight>=600&&Math.Abs((double)banner.PixelWidth/banner.PixelHeight-4.0)<0.05,"Embedded panoramic HD artwork");
+        Check(RenderOptions.GetBitmapScalingMode(Find<Border>("HomeHero"))==BitmapScalingMode.HighQuality,"High quality banner scaling");
         var themeArt=new FormatConvertedBitmap((BitmapSource)window.Icon,PixelFormats.Bgra32,null,0);
         var corner=new byte[4];var glass=new byte[4];
         themeArt.CopyPixels(new Int32Rect(0,0,1,1),corner,4,0);
@@ -75,7 +79,7 @@ sealed partial class LauncherWindow {
         var scroll=Find<ScrollViewer>("PageScroll");scroll.ApplyTemplate();
         var bar=(System.Windows.Controls.Primitives.ScrollBar)scroll.Template.FindName("PART_VerticalScrollBar",scroll);
         window.UpdateLayout();Check(bar!=null&&bar.Width==7&&bar.ActualWidth<=7.01,"Slim scrollbar actual width "+(bar==null?-1:bar.ActualWidth));if(scroll.ScrollableHeight>0){scroll.ScrollToEnd();window.UpdateLayout();Check(scroll.VerticalOffset>0,"Scrollbar scroll to end");scroll.ScrollToTop();window.UpdateLayout();Check(scroll.VerticalOffset<0.01,"Scrollbar scroll to top");}
-        results.Add("PASS THEME: embedded illustration, removed large hero icon, semi-transparent glass icon, slim scrollbar.");
+        results.Add("PASS THEME: embedded HD panorama, high quality scaling, removed large hero icon, semi-transparent glass icon, slim scrollbar.");
         Click("NavGraphics");preload.IsChecked=true;mnk.IsChecked=true;
         Click("PresetFast");var p=CapturePreferences();
         Check(p.ConsoleMode=="series-s"&&p.Dlss=="performance"&&p.FrameCount==2&&p.GameDirectory==fixture&&p.Preload&&p.MouseKeyboard,"Fast preset retains paths");
@@ -103,16 +107,25 @@ sealed partial class LauncherWindow {
         var otherEnv=EnvironmentReport.Read(fixture,binary,hardware,fsr);
         Check(otherEnv.Items.Exists(x=>x.Name=="AMD FSR 3"&&x.Status!="无需安装"),"Explicit FSR must be checked");
         Check(env.Items.Count>=10&&env.Items.Exists(x=>x.Name=="共享 GPU 内存预算"),"Environment report");
-        Directory.CreateDirectory(RuntimeManager.GameLogs);Directory.CreateDirectory(RuntimeManager.LogDirectory);
-        string old=Path.Combine(RuntimeManager.GameLogs,"old-fixture.log"),newest=Path.Combine(RuntimeManager.LogDirectory,"new-fixture.log");
+        Directory.CreateDirectory(runtime.GameLogs);Directory.CreateDirectory(RuntimeManager.LogDirectory);
+        string old=Path.Combine(runtime.GameLogs,"old-fixture.log"),newest=Path.Combine(RuntimeManager.LogDirectory,"new-fixture.log");
         File.WriteAllText(old,"old");File.SetLastWriteTimeUtc(old,DateTime.UtcNow.AddMinutes(-5));
-        File.WriteAllText(newest,"WARN Exceeded VRAM budget");Check(LogDiagnosis.Latest()==newest&&LogDiagnosis.Analyze(newest).Summary.Contains("显存超预算"),"Newest log across folders");
+        File.WriteAllText(newest,"WARN Exceeded VRAM budget");Check(LogDiagnosis.Latest(runtime.GameLogFolders())==newest&&LogDiagnosis.Analyze(newest).Summary.Contains("显存超预算"),"Newest log across folders");
         results.Add("PASS DIAGNOSTICS: live environment, shared memory, latest log selection, VRAM warning, settings-aware optional components.");
         Click("NavPerformance");
-        string sample=Path.Combine(RuntimeManager.GameLogs,"victory-nvidia-play-20261130-080000-999.log");
-        File.WriteAllText(sample,"VICTORY_MENU_CONSOLE=series-x VICTORY_MENU_FG_TYPE=dlss VICTORY_MENU_FRAMEGEN=2\nframe times: 30 frames, median 33.333 ms\nframe times: 24 frames, median 41.667 ms\nDLSS Frame Generation: 12 presents with it on, 0 off, 24 frames shown by it (status 0x0)\nWARN Exceeded VRAM budget");
+        string sample=Path.Combine(runtime.GameLogs,"darner-play-20261202-080000-999.log");
+        File.WriteAllText(sample,"DARNER_MENU_CONSOLE=series-x DARNER_MENU_FG_TYPE=dlss DARNER_MENU_FRAMEGEN=2\nframe times: 30 frames, median 33.333 ms\nframe times: 24 frames, median 41.667 ms\nDLSS Frame Generation: 12 presents with it on, 0 off, 24 frames shown by it (status 0x0)\nWARN Exceeded VRAM budget");
         Click("PerfRefresh");WaitFor(delegate{return !perfLoading;},"Performance refresh");
-        Check(perfReport!=null&&perfReport.Path==sample&&perfReport.Samples==2&&perfReport.ExtraFrameIntervals==1&&perfReport.VramWarnings==1,"Performance log list and parse");
+        Check(perfReport!=null&&perfReport.Path==sample&&perfReport.Samples==2&&perfReport.ExtraFrameIntervals==1&&perfReport.VramWarnings==1&&perfReport.RequestedType=="dlss","Performance log list and parse");
+        string oldHome=Environment.GetEnvironmentVariable("DARNER_HOME");
+        try{
+            Environment.SetEnvironmentVariable("DARNER_HOME","layer-home");
+            string relativeLogs=Path.Combine(fixture,"layer-home","logs");
+            Directory.CreateDirectory(relativeLogs);
+            string relativeLog=Path.Combine(relativeLogs,"darner-play-20261202-080000-998.log");
+            File.WriteAllText(relativeLog,"frame times: 24 frames, median 41.667 ms");
+            Check(Array.IndexOf(PerformanceReport.Logs(runtime.GameLogFolders()),relativeLog)>=0,"Relative Darner log home uses the game directory");
+        }finally{Environment.SetEnvironmentVariable("DARNER_HOME",oldHome);}
         Check(Find<Button>("PerfOpen").IsEnabled&&Find<Button>("PerfExport").IsEnabled,"Performance actions");
         string exported=Path.Combine(root,"report.txt");WritePerfReport(exported,perfReport);
         Check(File.ReadAllText(exported).Contains("显存超预算")&&File.ReadAllText(exported).Contains("DLSS"),"Performance export");
@@ -210,7 +223,7 @@ sealed partial class LauncherWindow {
                         var cacheView=new CacheWindow(window,delegate{return "";},delegate{return binary;},delegate{return false;},delegate{},delegate{},true);cacheView.Show();cacheView.UpdateLayout();
                         var cacheElement=(FrameworkElement)cacheView.Content;
                         Snapshot(cacheElement,"cache-preview.png");cacheView.Close();
-                        var diagnosticView=new DiagnosticWindow(window,delegate{return "";},delegate{return binary;},delegate{return HardwareProfile.Detect();},delegate{return false;},delegate(string cmd){},true,CapturePreferences);diagnosticView.Show();diagnosticView.UpdateLayout();
+                        var diagnosticView=new DiagnosticWindow(window,delegate{return "";},delegate{return binary;},delegate{return HardwareProfile.Detect();},delegate{return false;},delegate(string cmd){},runtime.GameLogFolders,true,CapturePreferences);diagnosticView.Show();diagnosticView.UpdateLayout();
                         var diagnosticElement=(FrameworkElement)diagnosticView.Content;
                         Snapshot(diagnosticElement,"diagnostic-preview.png");diagnosticView.Close();
                         Defaults();Navigate(4);DisplayPerf(new PerformanceReport{Samples=4,Median=30,Low=12,Average=28,FrameMs=33.3,Stalls=1,Graph=new List<double>{12,30,24,36}});

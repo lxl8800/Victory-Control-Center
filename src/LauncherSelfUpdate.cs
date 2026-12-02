@@ -47,7 +47,7 @@ sealed partial class LauncherWindow {
                 try{
                     var r=(VictoryRelease)e.Result;
                     if(!VccUpdater.Newer(r)){Find<TextBlock>("VccUpdateStatus").Text="当前已是最新版本或高于发布版（"+r.Tag+"）。";ModernDialog.Show(window,Find<TextBlock>("VccUpdateStatus").Text,"VCC 版本检查");return;}
-                    if(ModernDialog.Show(window,"发现 VCC 新版 "+r.Tag+"\n仓库：https://github.com/"+repo+"\n仅更新 "+VccUpdater.Asset+"，保留设置、victory.exe、DLSS/FSR 和缓存。\nSHA-256: "+r.Hash+"\n\n下载安装并自动重启？","更新 VCC 程序",MessageBoxButton.YesNo,MessageBoxImage.Information,MessageBoxResult.No)==MessageBoxResult.Yes)DownloadVcc(r);
+                    if(ModernDialog.Show(window,"发现 VCC 新版 "+r.Tag+"\n仓库：https://github.com/"+repo+"\n仅更新 "+VccUpdater.Asset+"，保留设置、兼容层、DLSS/FSR 和缓存。\nSHA-256: "+r.Hash+"\n\n下载安装并自动重启？","更新 VCC 程序",MessageBoxButton.YesNo,MessageBoxImage.Information,MessageBoxResult.No)==MessageBoxResult.Yes)DownloadVcc(r);
                 }catch(Exception ex){Error(ex.Message);}
             };
             VccState(w,"正在查询 VCC GitHub Releases…");w.RunWorkerAsync();

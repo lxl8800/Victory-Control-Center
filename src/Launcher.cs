@@ -9,18 +9,65 @@ using System.Security.Cryptography;
 
 [assembly: System.Reflection.AssemblyTitle("Victory Control Center")]
 [assembly: System.Reflection.AssemblyProduct("Victory Control Center")]
-[assembly: System.Reflection.AssemblyVersion("4.1.11.0")]
-[assembly: System.Reflection.AssemblyFileVersion("4.1.11.0")]
+[assembly: System.Reflection.AssemblyVersion("4.1.16.0")]
+[assembly: System.Reflection.AssemblyFileVersion("4.1.16.0")]
 
 static class Program {
     internal const string Release = "v2026.11.29.05";
     internal const string ExpectedHash = "80612b22a3cb76503a361caf241afd54d110c64ffc2a6e0efd9b7edb30415a3f";
     internal const string GameName = "game_scarlett_master.exe";
-    internal static readonly string Exe = Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"victory.exe");
-    internal static string Home {
-        get { string p=Environment.GetEnvironmentVariable("VICTORY_HOME"); return !String.IsNullOrWhiteSpace(p) && Path.IsPathRooted(p) ? p : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"victory"); }
+    internal const string DarnerRelease="v2026.12.01.02";
+    internal const string DarnerHash="58f8193edfbf0b34f1bf1fd49dcced1666bba9c7446907de11cfe4311b703c29";
+    internal static readonly string LegacyExe=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"victory.exe");
+    internal static readonly string DarnerExe=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"darner.exe");
+    // A verified legacy build may also occupy the Darner slot after a rollback.
+    internal static string Exe { get { return File.Exists(DarnerExe)||!File.Exists(LegacyExe)?DarnerExe:LegacyExe; } }
+    internal static string LayerVariable(bool darner,string suffix){
+        string value=darner?Environment.GetEnvironmentVariable("DARNER_"+suffix):null;
+        return value??Environment.GetEnvironmentVariable("VICTORY_"+suffix);
     }
-    internal static string MenuPath { get { return Path.Combine(Home,"victory-settings.txt"); } }
+    internal static string Home(bool darner,string cwd){
+        string path=LayerVariable(darner,"HOME");
+        if(!String.IsNullOrEmpty(path))return Path.GetFullPath(Path.IsPathRooted(path)?path:Path.Combine(cwd,path));
+        string local=Environment.GetEnvironmentVariable("LOCALAPPDATA");
+        return Path.Combine(String.IsNullOrEmpty(local)?Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData):local,darner?"darner":"victory");
+    }
+    internal static string DataHome(bool darner,string cwd){
+        string home=Home(darner,cwd);
+        if(!String.IsNullOrEmpty(LayerVariable(darner,"HOME"))||Directory.Exists(home))return home;
+        string other=Home(!darner,cwd);
+        return Directory.Exists(other)&&(darner||File.Exists(Path.Combine(other,"victory-settings.txt")))?other:home;
+    }
+    internal static string MenuPath(bool darner,string cwd){
+        return Path.Combine(darner?Home(true,cwd):DataHome(false,cwd),darner?"darner-settings.txt":"victory-settings.txt");
+    }
+    internal static bool NeedsDarnerMigration(string cwd){
+        string home=Home(true,cwd),data=DataHome(true,cwd);
+        return !String.Equals(home,data,StringComparison.OrdinalIgnoreCase)||
+            (!File.Exists(MenuPath(true,cwd))&&File.Exists(Path.Combine(home,"victory-settings.txt")));
+    }
+    internal static void MigrateDarnerData(string exe,string cwd){
+        if(!NeedsDarnerMigration(cwd))return;
+        string home=Home(true,cwd),previous=DataHome(true,cwd);
+        if(!String.Equals(home,previous,StringComparison.OrdinalIgnoreCase)){
+            // Rename the whole directory before invoking Darner so it has no old path to link.
+            if((File.GetAttributes(previous)&FileAttributes.ReparsePoint)!=0)
+                throw new IOException("旧数据目录是链接，无法自动迁移："+previous);
+            Directory.Move(previous,home);
+        }
+        VictoryCapabilities.Help(exe,"--help",false,cwd);
+        if(NeedsDarnerMigration(cwd))throw new IOException("Darner 未能完成旧设置迁移，请检查目录访问权限。");
+    }
+    internal static void ConfigureLayer(ProcessStartInfo start,bool darner){
+        if(!darner){
+            if(String.IsNullOrEmpty(LayerVariable(false,"HOME")))start.EnvironmentVariables["VICTORY_HOME"]=DataHome(false,start.WorkingDirectory);
+            return;
+        }
+        if(!String.IsNullOrEmpty(LayerVariable(true,"CONFIG")))return;
+        string legacy=Path.Combine(start.WorkingDirectory,"victory.toml");
+        if(File.Exists(legacy)&&!File.Exists(Path.Combine(start.WorkingDirectory,"darner.toml")))
+            start.EnvironmentVariables["DARNER_CONFIG"]=Path.GetFullPath(legacy);
+    }
     internal static string TestState="";
     internal static string ShellPath { get { return Path.Combine(TestState!=""?TestState:Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"VictoryNvidiaLauncher"),"game-directory.txt"); } }
     internal static readonly UTF8Encoding UTF8 = new UTF8Encoding(false);
@@ -71,7 +118,7 @@ static class Program {
             if(!CacheHistory.Test()) return 9;
             if(!LogDiagnosis.Test()) return 10;
             if(!PerformanceReport.Test()||!LogRetention.Test()||!GraphicsFiles.Test()) return 11;
-            if(!VictoryCapabilities.Test()||!InstanceGuard.Test()||!VccUpdater.Test())return 19;
+            if(!VictoryCapabilities.Test()||!InstanceGuard.Test()||!VccUpdater.Test()||!VictoryUpdater.TestReleaseParsing())return 19;
             var t=new Dictionary<string,string>{{"VICTORY_MENU_DLSS","balanced"}};
             string s=UpdateText("# keep\nVICTORY_MENU_DLSS=off\nVICTORY_OTHER=1\nVICTORY_MENU_DLSS=quality",t);
             if(!s.Contains("VICTORY_OTHER=1")||!s.Contains("VICTORY_MENU_DLSS=balanced")||s.Contains("VICTORY_MENU_DLSS=off")||s.Contains("VICTORY_MENU_DLSS=quality")||SizeFor("performance")!="540") return 3;
@@ -97,9 +144,10 @@ static class Program {
                 return LogDiagnosis.Test()&&CommitInfo.Read().Known&&report.Items.Count>=10?0:10;
             }
             if(args.Length>0 && args[0]=="--cache-test"){
-                var scan=CacheScan.Read("",VictoryUpdater.Inspect(Exe));
+                var binary=VictoryUpdater.Inspect(Exe);
+                var scan=CacheScan.Read("",binary);
                 File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"cache-test.txt"),"实际缓存目录："+scan.Location.Root+"\n错误："+scan.Location.Error+"\n"+(scan.Location.Known?scan.Shaders.Display+" / "+scan.Pipelines.Display:"")+"\n"+scan.History,UTF8);
-                return scan.Location.Known&&CacheHistory.Test()?0:9;
+                return scan.Location.Known&&CacheHistory.Test()&&(!binary.Darner||CacheLocation.TestDarnerProbe(binary))?0:9;
             }
             if(args.Length>0 && args[0]=="--hardware-test"){
                 var hw=HardwareProfile.Detect();var p=hw.Recommend();

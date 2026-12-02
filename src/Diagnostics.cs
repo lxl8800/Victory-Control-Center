@@ -64,12 +64,13 @@ sealed class GraphicsFiles {
         var gpu=hw==null?null:hw.Gpu;
         return new[]{p.Dlss!="off",(p.FrameCount>0&&(p.FrameType=="fsr"||p.FrameType=="auto"&&(gpu==null||gpu.RtxSeries<4)))||p.FrameType=="fsr4"};
     }
-    internal static GraphicsFiles[] Detect(string cwd,LauncherPreferences p,HardwareProfile hw){
+    internal static GraphicsFiles[] Detect(string cwd,LauncherPreferences p,HardwareProfile hw,bool darner){
         string here=AppDomain.CurrentDomain.BaseDirectory;
-        string stream=Environment.GetEnvironmentVariable("VICTORY_STREAMLINE_DIR"),fsr=Environment.GetEnvironmentVariable("VICTORY_FIDELITYFX_DIR");
+        string stream=Program.LayerVariable(darner,"STREAMLINE_DIR"),fsr=Program.LayerVariable(darner,"FIDELITYFX_DIR");
+        string home=Program.DataHome(darner,cwd);
         var files=new[]{
-            Check("NVIDIA DLSS / Streamline",new[]{ResolveDir(stream,cwd),Path.Combine(Program.Home,"nvidia-sdk","Streamline","bin","x64"),Path.Combine(here,"nvidia-sdk","Streamline","bin","x64"),here},new[]{"sl.interposer.dll","sl.common.dll","sl.dlss.dll","sl.dlss_g.dll","sl.reflex.dll","sl.pcl.dll","nvngx_dlss.dll","nvngx_dlssg.dll"},"sl.interposer.dll"),
-            Check("AMD FSR 3",new[]{ResolveDir(fsr,cwd),Path.Combine(Program.Home,"amd-fidelityfx"),Path.Combine(here,"fidelityfx"),Path.Combine(here,"amd-sdk","FidelityFX","bin"),here},new[]{"amd_fidelityfx_loader_dx12.dll","amd_fidelityfx_framegeneration_dx12.dll"},null)
+            Check("NVIDIA DLSS / Streamline",new[]{ResolveDir(stream,cwd),Path.Combine(home,"nvidia-sdk","Streamline","bin","x64"),Path.Combine(here,"nvidia-sdk","Streamline","bin","x64"),here},new[]{"sl.interposer.dll","sl.common.dll","sl.dlss.dll","sl.dlss_g.dll","sl.reflex.dll","sl.pcl.dll","nvngx_dlss.dll","nvngx_dlssg.dll"},"sl.interposer.dll"),
+            Check("AMD FSR 3",new[]{ResolveDir(fsr,cwd),Path.Combine(home,"amd-fidelityfx"),Path.Combine(here,"fidelityfx"),Path.Combine(here,"amd-sdk","FidelityFX","bin"),here},new[]{"amd_fidelityfx_loader_dx12.dll","amd_fidelityfx_framegeneration_dx12.dll"},null)
         };
         var required=Requirements(p,hw);
         for(int i=0;i<files.Length;i++)files[i].Required=required[i];
@@ -97,9 +98,9 @@ sealed class GraphicsFiles {
 }
 sealed class LogDiagnosis {
     internal string Path="",Summary="",Evidence="";
-    internal static string Latest(){
+    internal static string Latest(IEnumerable<string> directories){
         try{
-            return new[]{RuntimeManager.GameLogs,RuntimeManager.LogDirectory}.Where(Directory.Exists)
+            return directories.Concat(new[]{RuntimeManager.LogDirectory}).Where(Directory.Exists)
                 .SelectMany(dir=>Directory.EnumerateFiles(dir,"*.log")).OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault()??"";
         }catch{return "";}
     }
@@ -148,7 +149,7 @@ sealed class EnvironmentReport {
         list.Add(new DiagnosticItem("游戏主程序",File.Exists(exe)?"已发现":"注意",File.Exists(exe)?exe+"\n仅检查主程序是否存在，不代表全部游戏资源完整。":"未选择有效游戏目录或主程序不存在。"));
         var loc=CacheLocation.Resolve(cwd,binary);
         list.Add(new DiagnosticItem("缓存目录与剩余磁盘",loc.Known?"已识别":"未知",loc.Known?loc.Root+"\n"+Disk(loc.Root):loc.Error));
-        var components=GraphicsFiles.Detect(cwd,settings??hw.Recommend(),hw);var dlss=components[0];var amd=components[1];
+        var components=GraphicsFiles.Detect(cwd,settings??hw.Recommend(),hw,binary.Darner);var dlss=components[0];var amd=components[1];
         list.Add(dlss.Item("\n当前设置使用 DLSS 超分或相关插帧功能；实际支持请运行 DLSS 检测。"));
         list.Add(amd.Item("\n普通 FSR 3 插帧须搭配 DLSS 超分，适用于 RTX 20/30 等显卡。PC FSR 实验路径不同，仍沿用启动前组件检查，存在文件不代表可用。"));
         string d3d=Path.Combine(here,"D3D12","D3D12Core.dll");
@@ -196,7 +197,7 @@ sealed class DiagnosticWindow:Window {
     Border Card(StackPanel host){return UiStyle.Card(host,13);}
     Button Btn(string title,Action action){return UiStyle.Button(this,parent,title,action,"环境诊断",34,10,6);}
     void Task(string cmd){if(blocked()){ModernDialog.Show(this,"请等待当前任务结束。");return;}Close();execute(cmd);}
-    internal DiagnosticWindow(Window owner,Func<string> getGame,Func<VictoryBinary> getBinary,Func<HardwareProfile> getHardware,Func<bool> isBlocked,Action<string> onExecute,bool test=false,Func<LauncherPreferences> getSettings=null){
+    internal DiagnosticWindow(Window owner,Func<string> getGame,Func<VictoryBinary> getBinary,Func<HardwareProfile> getHardware,Func<bool> isBlocked,Action<string> onExecute,Func<IEnumerable<string>> logFolders,bool test=false,Func<LauncherPreferences> getSettings=null){
         parent=owner;Owner=owner;game=getGame;binary=getBinary;hardware=getHardware;blocked=isBlocked;execute=onExecute;settings=getSettings??delegate{return hardware().Recommend();};
         Title="Victory Control Center · 环境自检与闪退诊断";Icon=owner.Icon;Width=830;Height=Math.Min(800,SystemParameters.WorkArea.Height-20);MinWidth=620;MinHeight=450;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;Background=UiStyle.Brush("#101216");Foreground=UiStyle.Brush("#ECEEF2");FontFamily=new FontFamily("Microsoft YaHei UI");
@@ -230,13 +231,13 @@ sealed class DiagnosticWindow:Window {
         var l=new StackPanel();Card(db).Child=l;l.Children.Add(UiStyle.Text("选择要分析的运行日志",14,"#ECEEF2"));
         logPath=UiStyle.Text("未选择",12,"#A0A7B2");logPath.Margin=new Thickness(0,7,0,9);l.Children.Add(logPath);
         var lb=new WrapPanel();l.Children.Add(lb);
-        lb.Children.Add(Btn("最新运行日志",delegate{selectedLog=LogDiagnosis.Latest();RefreshLog();}));
+        lb.Children.Add(Btn("最新运行日志",delegate{selectedLog=LogDiagnosis.Latest(logFolders());RefreshLog();}));
         lb.Children.Add(Btn("选择日志文件",delegate{var fd=new Microsoft.Win32.OpenFileDialog{Filter="运行日志|*.log;*.txt|所有文件|*.*"};if(fd.ShowDialog(this)==true){selectedLog=fd.FileName;RefreshLog();}}));
         lb.Children.Add(Btn("打开原始日志",delegate{if(File.Exists(selectedLog))Process.Start("notepad.exe",Program.Quote(selectedLog));}));
         var sc=new StackPanel();Card(db).Child=sc;sc.Children.Add(UiStyle.Text("可能原因与处理建议",14,"#A8E05F"));summary=UiStyle.Text("",13,"#D2D9E0");summary.Margin=new Thickness(0,8,0,0);sc.Children.Add(summary);
         var ec=new StackPanel();Card(db).Child=ec;ec.Children.Add(UiStyle.Text("匹配的原始错误行",14,"#ECEEF2"));evidence=UiStyle.Text("",12,"#A0A7B2");evidence.FontFamily=new FontFamily("Consolas, Microsoft YaHei UI");evidence.Margin=new Thickness(0,8,0,0);ec.Children.Add(evidence);
         db.Children.Add(UiStyle.Text("仅分析所选日志末尾最多 64 KiB，并匹配已知错误特征；无法确定真实根因时不会给出确定结论。日志不上传。",12,"#A0A7B2"));
-        Closed+=delegate{closed=true;};Loaded+=delegate{if(test)Display(EnvironmentReport.Read(game(),binary(),hardware(),settings()));else Load();selectedLog=LogDiagnosis.Latest();RefreshLog();};SetButtons();
+        Closed+=delegate{closed=true;};Loaded+=delegate{if(test)Display(EnvironmentReport.Read(game(),binary(),hardware(),settings()));else Load();selectedLog=LogDiagnosis.Latest(logFolders());RefreshLog();};SetButtons();
     }
     void SetButtons(){refresh.IsEnabled=!loading;foreach(var b in componentButtons)b.IsEnabled=!loading&&!blocked();}
     void RefreshLog(){var r=LogDiagnosis.Analyze(selectedLog);logPath.Text=String.IsNullOrEmpty(r.Path)?"未找到日志":r.Path;summary.Text=r.Summary;evidence.Text=r.Evidence;}

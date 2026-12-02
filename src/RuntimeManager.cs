@@ -23,12 +23,12 @@ sealed class RuntimeProcess {
     public override string ToString(){return Kind+"  ·  PID "+Id+"  ·  "+Name;}
     internal static List<RuntimeProcess> Snapshot(bool details){
         var list=new List<RuntimeProcess>();
-        foreach(string name in new[]{"victory","game_scarlett_master"}){
+        foreach(string name in new[]{"darner","victory","game_scarlett_master"}){
             foreach(var p in Process.GetProcessesByName(name)){
                 using(p){
                     try{
                         if(p.HasExited)continue;
-                        var x=new RuntimeProcess{Id=p.Id,Name=p.ProcessName+".exe",Kind=name=="victory"?"VIctory 任务（类型未知）":"游戏进程"};
+                        var x=new RuntimeProcess{Id=p.Id,Name=p.ProcessName+".exe",Kind=name=="game_scarlett_master"?"游戏进程":"兼容层任务（类型未知）"};
                         try{x.Started=p.StartTime.ToUniversalTime().Ticks;}catch{}
                         try{x.Path=p.MainModule.FileName;}catch{}
                         list.Add(x);
@@ -38,7 +38,7 @@ sealed class RuntimeProcess {
         }
         if(details&&list.Count>0){
             try{
-                using(var query=new ManagementObjectSearcher("SELECT ProcessId,ParentProcessId,ExecutablePath,CommandLine FROM Win32_Process WHERE Name='victory.exe' OR Name='game_scarlett_master.exe'"))
+                using(var query=new ManagementObjectSearcher("SELECT ProcessId,ParentProcessId,ExecutablePath,CommandLine FROM Win32_Process WHERE Name='darner.exe' OR Name='victory.exe' OR Name='game_scarlett_master.exe'"))
                 using(var rows=query.Get()){
                     foreach(ManagementObject row in rows)using(row){
                         var x=list.Find(y=>y.Id==Convert.ToInt32(row["ProcessId"]));if(x==null)continue;
@@ -107,6 +107,8 @@ sealed class CompileProgress {
 sealed class RuntimeManager {
     readonly Window owner;
     readonly Func<bool> isUpdating;
+    readonly Func<bool> usesDarner;
+    readonly Func<string> workingDirectory;
     readonly Action changed;
     readonly object logLock=new object();
     readonly DispatcherTimer timer;
@@ -123,8 +125,8 @@ sealed class RuntimeManager {
     TaskWindow view;
     Action autoLaunch;
     Action<int,bool,CompileProgress> completed;
-    internal RuntimeManager(Window w,Func<bool> updating,Action onChanged,bool test){
-        owner=w;isUpdating=updating;changed=onChanged;testMode=test;
+    internal RuntimeManager(Window w,Func<bool> updating,Func<bool> darner,Func<string> cwd,Action onChanged,bool test){
+        owner=w;isUpdating=updating;usesDarner=darner;workingDirectory=cwd;changed=onChanged;testMode=test;
         timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(1000)};
         timer.Tick+=delegate{Refresh();};RefreshProcesses();
         if(!test)timer.Start();
@@ -142,7 +144,17 @@ sealed class RuntimeManager {
         }
     }
     internal static string LogDirectory{get{return Path.Combine(Path.GetDirectoryName(Program.ShellPath),"logs");}}
-    internal static string GameLogs{get{return Path.Combine(Program.Home,"logs");}}
+    internal string GameLogs{get{return Path.Combine(Program.DataHome(usesDarner(),workingDirectory()),"logs");}}
+    internal IEnumerable<string> GameLogFolders(){
+        string cwd=workingDirectory();
+        var homes=new[]{Program.DataHome(usesDarner(),cwd),Program.Home(false,cwd),Program.Home(true,cwd)};
+        foreach(string home in homes.Distinct(StringComparer.OrdinalIgnoreCase))yield return Path.Combine(home,"logs");
+    }
+    internal static string[] PlayLogs(string directory,string pid="*"){
+        if(!Directory.Exists(directory))return new string[0];
+        return new[]{"darner-play-","victory-nvidia-play-"}
+            .SelectMany(prefix=>Directory.EnumerateFiles(directory,prefix+"*-"+pid+".log")).ToArray();
+    }
     internal string CurrentLog{
         get{
             if(active&&!captured&&ownedId>0){string p=FindGameLog(ownedId);if(p!=null&&File.GetLastWriteTimeUtc(p)>=started.ToUniversalTime().AddSeconds(-2))return p;}
@@ -152,10 +164,9 @@ sealed class RuntimeManager {
             try{return Directory.Exists(LogDirectory)?Directory.GetFiles(LogDirectory,"task-*.log").OrderByDescending(p=>File.GetLastWriteTimeUtc(p)).FirstOrDefault()??"":"";}catch{return "";}
         }
     }
-    static string FindGameLog(int pid){
+    string FindGameLog(int pid){
         try{
-            if(!Directory.Exists(GameLogs))return null;
-            return Directory.GetFiles(GameLogs,"*-"+pid+".log").OrderByDescending(p=>File.GetLastWriteTimeUtc(p)).FirstOrDefault();
+            return GameLogFolders().SelectMany(d=>PlayLogs(d,pid.ToString())).OrderByDescending(p=>File.GetLastWriteTimeUtc(p)).FirstOrDefault();
         }catch{return null;}
     }
     internal static string ReadTail(string path){
@@ -195,8 +206,12 @@ sealed class RuntimeManager {
     internal void OpenLogs(bool game){string path=game?GameLogs:LogDirectory;Directory.CreateDirectory(path);Process.Start("explorer.exe",Program.Quote(path));}
     internal void OpenLogFile(){string p=CurrentLog;if(!String.IsNullOrEmpty(p)&&File.Exists(p))Process.Start("notepad.exe",Program.Quote(p));}
     internal void StopTimer(){timer.Stop();}
-    internal void Start(string task,string args,string cwd,bool redirect,Action launchWhenDone,Action<int,bool,CompileProgress> onCompleted=null){
-        StartCore(Program.Exe,task,args,cwd,redirect,redirect&&args.StartsWith("play ",StringComparison.Ordinal),launchWhenDone,onCompleted);
+    internal void Start(VictoryBinary expected,string task,string args,string cwd,bool redirect,Action launchWhenDone,Action<int,bool,CompileProgress> onCompleted=null){
+        string executable=Program.Exe;
+        var current=VictoryUpdater.Inspect(executable);
+        if(!current.CanRun||!current.Matches(expected))
+            throw new InvalidOperationException("兼容层文件已变化，请重新检测。");
+        StartCore(executable,task,args,cwd,redirect,redirect&&args.StartsWith("play ",StringComparison.Ordinal),launchWhenDone,onCompleted,current.Darner);
     }
 #if VCC_PAGE_TESTS
     internal void StartTestConsole(){
@@ -204,7 +219,7 @@ sealed class RuntimeManager {
         StartCore(Path.Combine(Environment.SystemDirectory,"cmd.exe"),"游戏 / 启动任务","/d /v:on /c \"<nul set /p =Input? & set /p answer= & echo RECEIVED=!answer! & echo STDERR 1>&2 & exit /b 0\"",Program.TestState,true,true,null,null);
     }
 #endif
-    void StartCore(string executable,string task,string args,string cwd,bool redirect,bool gameConsole,Action launchWhenDone,Action<int,bool,CompileProgress> onCompleted){
+    void StartCore(string executable,string task,string args,string cwd,bool redirect,bool gameConsole,Action launchWhenDone,Action<int,bool,CompileProgress> onCompleted,bool darner=false){
         RefreshProcesses();if(IsBusy||IsUpdating)throw new InvalidOperationException("检测到运行中的任务，请先查看任务管理。");
         Directory.CreateDirectory(LogDirectory);
         lastLog=Path.Combine(LogDirectory,"task-"+DateTime.Now.ToString("yyyyMMdd-HHmmss-fff")+"-"+Guid.NewGuid().ToString("N").Substring(0,6)+".log");
@@ -213,6 +228,12 @@ sealed class RuntimeManager {
         LogRetention.Prune(LogDirectory,false,lastLog);
         WriteLine("[启动器] "+task+" · "+DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")+"\n"+executable+" "+args);
         var info=new ProcessStartInfo(executable,args){WorkingDirectory=cwd,UseShellExecute=!redirect,CreateNoWindow=redirect,RedirectStandardOutput=redirect,RedirectStandardError=redirect};
+        Program.ConfigureLayer(info,darner);
+        if(darner){
+            // Darner otherwise removes translator-dependent cache files on play and preload.
+            info.EnvironmentVariables["DARNER_KEEP_OLD_SHADERS"]="1";
+            info.EnvironmentVariables["DARNER_CLEAR_SHADERS"]="0";
+        }
         if(redirect){info.StandardOutputEncoding=Encoding.UTF8;info.StandardErrorEncoding=Encoding.UTF8;info.RedirectStandardInput=gameConsole;}
         Process p=new Process{StartInfo=info};
         if(redirect&&!gameConsole){p.OutputDataReceived+=delegate(object s,DataReceivedEventArgs e){if(e.Data!=null)WriteLine(e.Data);};p.ErrorDataReceived+=delegate(object s,DataReceivedEventArgs e){if(e.Data!=null)WriteLine(e.Data);};}
@@ -220,7 +241,7 @@ sealed class RuntimeManager {
         try{
             if(!p.Start())throw new InvalidOperationException("无法启动 VIctory。");
             owned=p;ownedId=p.Id;active=true;WriteLine("[启动器] PID "+ownedId);
-            if(gameConsole){stdout=new Thread(delegate(){PumpConsole(p.StandardOutput);}){IsBackground=true};stderr=new Thread(delegate(){PumpConsole(p.StandardError);}){IsBackground=true};stdout.Start();stderr.Start();if(!testMode)try{PerformanceTelemetry.Start(p.Id,p.StartTime.ToUniversalTime(),GameLogs,LogDirectory);}catch{}}
+            if(gameConsole){stdout=new Thread(delegate(){PumpConsole(p.StandardOutput);}){IsBackground=true};stderr=new Thread(delegate(){PumpConsole(p.StandardError);}){IsBackground=true};stdout.Start();stderr.Start();if(!testMode)try{PerformanceTelemetry.Start(p.Id,p.StartTime.ToUniversalTime(),Path.Combine(Program.DataHome(darner,cwd),"logs"),LogDirectory);}catch{}}
             else if(redirect){p.BeginOutputReadLine();p.BeginErrorReadLine();}
         }catch{active=false;lock(logLock){if(writer!=null){writer.Dispose();writer=null;}}p.Dispose();throw;}
         if(redirect){if(view!=null)view.ResetAutoStart();Show();}
@@ -251,7 +272,7 @@ sealed class RuntimeManager {
         if(code!=0&&!stopRequested&&owner.IsVisible)Show();
         if(run&&action!=null){if(view!=null)view.Hide();action();}
     }
-    static bool SamePath(string a,string b){
+    internal static bool SamePath(string a,string b){
         try{return !String.IsNullOrWhiteSpace(a)&&!String.IsNullOrWhiteSpace(b)&&String.Equals(System.IO.Path.GetFullPath(a),System.IO.Path.GetFullPath(b),StringComparison.OrdinalIgnoreCase);}catch{return false;}
     }
     internal List<RuntimeProcess> ExitTargets(string gameFile){
@@ -259,7 +280,7 @@ sealed class RuntimeManager {
         if(!testMode){
             int session;using(var current=Process.GetCurrentProcess())session=current.SessionId;
             foreach(var t in RuntimeProcess.Snapshot(true)){
-                if(!SamePath(t.Path,Program.Exe)&&!SamePath(t.Path,gameFile))continue;
+                if(!SamePath(t.Path,Program.DarnerExe)&&!SamePath(t.Path,Program.LegacyExe)&&!SamePath(t.Path,gameFile))continue;
                 try{using(var p=Process.GetProcessById(t.Id)){if(p.SessionId!=session||p.HasExited)continue;}}
                 catch{continue;}
                 targets.Add(t);

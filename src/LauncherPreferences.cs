@@ -67,11 +67,13 @@ sealed class LauncherPreferences {
         }
         finally{if(File.Exists(temp))File.Delete(temp);}
     }
-    internal Dictionary<string,string> MenuValues(){
-        return new Dictionary<string,string>{{"VICTORY_MENU_CONSOLE",ConsoleMode},{"VICTORY_MENU_RES",Resolution},{"VICTORY_MENU_S_RES",Program.SizeFor(Dlss)},{"VICTORY_MENU_DLSS",Dlss},{"VICTORY_MENU_FG_TYPE",FrameType},{"VICTORY_MENU_FRAMEGEN",FrameCount.ToString()},{"VICTORY_MENU_FPS",Fps},{"VICTORY_MNK",MouseKeyboard?"1":"0"}};
+    internal Dictionary<string,string> MenuValues(bool darner=false){
+        string prefix=darner?"DARNER_":"VICTORY_";
+        return new Dictionary<string,string>{{prefix+"MENU_CONSOLE",ConsoleMode},{prefix+"MENU_RES",Resolution},{prefix+"MENU_S_RES",Program.SizeFor(Dlss)},{prefix+"MENU_DLSS",Dlss},{prefix+"MENU_FG_TYPE",FrameType},{prefix+"MENU_FRAMEGEN",FrameCount.ToString()},{prefix+"MENU_FPS",Fps},{prefix+"MNK",MouseKeyboard?"1":"0"}};
     }
-    internal string Arguments(string gameFile){
-        return "play "+Program.Quote(gameFile)+(ConsoleMode=="series-s"?" --series-s":"")+" --res "+Resolution+" --dlss "+Dlss+" --fg-type "+FrameType+" --fps "+Fps+(FrameCount>0?" --framegen "+FrameCount:"")+(Preload?" --preload":"")+" --set VICTORY_MNK="+(MouseKeyboard?"1":"0");
+    internal string Arguments(string gameFile,bool darner=false){
+        return "play "+Program.Quote(gameFile)+(ConsoleMode=="series-s"?" --series-s":"")+" --res "+Resolution+" --dlss "+Dlss+" --fg-type "+FrameType+" --fps "+Fps+(FrameCount>0?" --framegen "+FrameCount:"")+(Preload?" --preload":"")+" --set "+(darner?"DARNER_MNK=":"VICTORY_MNK=")+(MouseKeyboard?"1":"0")+
+            (darner?" --set DARNER_KEEP_OLD_SHADERS=1":"");
     }
     internal static bool Test(){
         string root=Path.Combine(Path.GetTempPath(),"victory-preferences-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(root);string path=Path.Combine(root,"settings.json");
@@ -82,6 +84,7 @@ sealed class LauncherPreferences {
             string args=q.Arguments(Path.Combine(q.GameDirectory,Program.GameName));
             if(args!="play \"D:\\My Game\\game_scarlett_master.exe\" --res 4k --dlss performance --fg-type auto --fps 60 --framegen 3 --preload --set VICTORY_MNK=1")return false;
             if(q.MenuValues()["VICTORY_MENU_FRAMEGEN"]!="3")return false;
+            if(q.MenuValues(true)["DARNER_MENU_FRAMEGEN"]!="3"||!q.Arguments(@"D:\My Game\game_scarlett_master.exe",true).EndsWith("--set DARNER_MNK=1 --set DARNER_KEEP_OLD_SHADERS=1"))return false;
             q.ConsoleMode="series-s";q.FrameCount=0;q.Preload=false;q.MouseKeyboard=false;q.Save(path);q=Load(path);args=q.Arguments(Path.Combine(q.GameDirectory,Program.GameName));
             if(!(args.Contains(" --series-s")&&!args.Contains(" --framegen")&&!args.Contains(" --preload")&&args.EndsWith("VICTORY_MNK=0")&&q.MenuValues()["VICTORY_MENU_FRAMEGEN"]=="0"))return false;
             if(Load(BackupPath(path)).ConsoleMode!="series-x")return false;

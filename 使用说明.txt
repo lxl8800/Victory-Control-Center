@@ -1,16 +1,32 @@
-﻿# Victory Control Center（VCC）· 使用说明（V4.1.11）
+﻿# Victory Control Center（VCC）· 使用说明（V4.1.16）
 
-轻量化中文图形启动器，直接调用原版 VIctory 兼容层。
+轻量化中文图形启动器，直接调用 Darner 或旧版 VIctory 兼容层。
 免安装，支持 NVIDIA / AMD 硬件识别、画质推荐、离线图形组件、
 着色器预编译、缓存管理、环境自检及性能报告。
 
 【本启动器的两大特点】
-1. 兼容层独立更新：可以自行下载最新的 victory.exe，直接覆盖根目录同名文件，
-   无需等待启动器发布新版本。游戏目录和画质参数由启动器独立保存，
+1. 兼容层独立更新：可从 Codeberg 获取 Darner，或手动放入可信 darner.exe。
+   更新后使用 darner.exe，旧可执行文件会移入回退目录。游戏目录和画质参数由启动器独立保存，
    每次启动时重新传给兼容层。
 2. 启动器完整源码随附：src 目录包含全部启动器源码及编译脚本。
    如需修改界面、增加功能或适配新版本，可直接让 AI 读取整个项目并修改、
    编译和测试，不必从零开发。
+
+【V4.1.16 更新与日志】
+如果 Darner 已安装而数据迁移失败，按提示解决问题后，可点击「更新兼容层」重试迁移。
+确认清除着色器缓存前只读取路径。诊断、任务与性能页按所选游戏目录解析自定义日志位置。
+
+【V4.1.15 Darner 兼容层】
+原 VIctory-NVIDIA 已更名为 Darner，正式发布迁往 Codeberg。
+更新时核对附件大小、SHA-256 和 Windows x64 PE 格式。VCC 自身更新继续使用 GitHub。
+Darner 数据默认位于 %LOCALAPPDATA%\darner。首次更新时自动迁移旧设置、存档和缓存。
+帮助和配置探测在隔离环境中运行，VCC 启动 Darner 及预编译时保留旧着色器缓存。
+
+【V4.1.12 高清首页横幅】
+首页内嵌 2508 × 627 高清夕阳重绘图，替换旧 400 × 225 预览图。
+采用高质量缩放与居中裁切，保留文字区渐变遮罩、视频按钮和原有深色界面。
+图片保留原分辨率，以高质量 JPEG 编入独立 EXE，不需要额外壁纸文件。
+本次仅更新界面资源，保留游戏路径、画质设置、兼容层、DLSS/FSR 和缓存。
 
 【V4.1.11 项目地址与便携发布】
 项目主页：https://github.com/lxl8800/Victory-Control-Center
@@ -34,9 +50,9 @@ src\MiamiBanner.jpg 为正式源码资源，编入 EXE，用户更新程序时�
 【V4.1.8 VCC 程序一键更新】
 在「版本与文件」的「VCC 程序更新」中，使用预置的可信 VCC GitHub 仓库地址，
 点击「检查并更新 VCC」。可修改并记住地址，不需要安装 Git 或下载整个源码。
-注意不要填上游 VIctory-NVIDIA 的仓库；顶部「更新兼容层」仍只更新 victory.exe。
+顶部「更新兼容层」使用独立的 Darner 发布入口。
 检测到更高正式版本时，确认下载并自动重启。更新只替换 GTA6Launcher.exe，
-保留 launcher-settings.json、victory.exe、nvidia-sdk、fidelityfx、缓存和游戏数据。
+保留 launcher-settings.json、兼容层、nvidia-sdk、fidelityfx、缓存和游戏数据。
 自动画质配置仍可按正常启动规则重新检测本机硬件；手动画质保持原样。
 下载前必须退出游戏、编译及其他兼容层任务。程序核对 GitHub 附件地址、版本和
 SHA-256，保留上一版于 state\vcc-update\previous.exe。若新版启动后异常退出，
@@ -47,7 +63,7 @@ SHA-256，保留上一版于 state\vcc-update\previous.exe。若新版启动后�
   powershell.exe -NoProfile -File .\src\Publish.ps1 -OutputDirectory "$env:TEMP\VCC-Releases" -Repository "lxl8800/Victory-Control-Center"
 构建时会自动读取 GitHub Actions 的 GITHUB_REPOSITORY 或本地 GitHub origin；
 若未关联仓库，默认使用 lxl8800/Victory-Control-Center，也可显式指定 -Repository。
-在 GitHub 创建与 EXE 版本一致的正式 Release 标签（例如 v4.1.11.0），
+在 GitHub 创建与 EXE 版本一致的正式 Release 标签（例如 v4.1.16.0），
 上传 GTA6Launcher.exe；可同时上传 .sha256，并把脚本输出的
 SHA-256 of GTA6Launcher.exe: ... 写入发布说明。GitHub 附件 digest 优先校验。
 默认生成已编译的 Windows x64 ZIP、独立 EXE 与各自的 SHA-256。源码直接从 GitHub 获取。
@@ -194,7 +210,7 @@ RTX 4090 24 GiB          4K Balanced / DLSS 2X      4K Balanced / DLSS 2X **
 
 【GitHub 源码发布】
 README.md、AGENTS.md、CHANGELOG.md、src 及本说明为源码项目主体。
-Git 源码和可选发布包不包含游戏文件、victory.exe、第三方 DLL、本机配置或缓存。
+Git 源码和可选发布包不包含游戏文件、兼容层 EXE、第三方 DLL、本机配置或缓存。
 统一使用 src\VCC.ico 和 src\Build.ps1 编译；src\Test.ps1 执行无游戏的源码自测。
 发布独立 EXE 与便携 ZIP 使用 src\Publish.ps1 -OutputDirectory <指定目录>，无需维护另一份源码。
 推送前检查 Git 暂存文件；正式开源许可证需维护者选定，第三方文件遵守各自授权。
@@ -204,12 +220,12 @@ Git 源码和可选发布包不包含游戏文件、victory.exe、第三方 DLL�
 ------------------------------------------------------------
 
 1. 本启动器为独立的社区图形化工具，不是 Rockstar、NVIDIA 或 AMD 官方产品，
-   兼容层由上游 VIctory-NVIDIA 项目提供。启动器与兼容层分离，可独立更新。
+   兼容层由上游 Darner 项目提供。启动器与兼容层分离，可独立更新。
 2. 本目录不包含游戏主程序和游戏数据。请自行准备合法取得的完整游戏文件，
    并确认所使用的游戏版本与当前兼容层相匹配。
 3. 启动器只检测游戏主程序 game_scarlett_master.exe 是否存在，
    检测通过不代表所有游戏资源都完整。
-4. 保持 GTA6Launcher.exe、victory.exe 和两个离线组件目录的相对位置不变。
+4. 保持 GTA6Launcher.exe、兼容层 EXE 和两个离线组件目录的相对位置不变。
    启动器会校验已知兼容层的 SHA-256；手动替换未知版本时需确认信任。
    校验一致不等于绝对安全，请只从可信来源获取程序。
 5. 本工具仍处于兼容性测试阶段，运行速度、画面和稳定性因硬件而异。
@@ -219,8 +235,8 @@ Git 源码和可选发布包不包含游戏文件、victory.exe、第三方 DLL�
 ------------------------------------------------------------
 
 GTA6-Launcher-Shell\
-  GTA6Launcher.exe         中文启动器（约 365 KB）
-  victory.exe              原版游戏兼容层，可单独更新
+  GTA6Launcher.exe         中文启动器
+  darner.exe               Darner 兼容层，可独立更新
   launcher-settings.json   游戏目录及画质配置，自动保存
   nvidia-sdk\              NVIDIA DLSS / Streamline 离线组件
   fidelityfx\              AMD FidelityFX / FSR 3 离线组件
@@ -293,7 +309,8 @@ PC FSR / FSR 4 为实验路径，默认关闭，可能出现黑屏或闪退。
 编译时间随 CPU、显卡、缓存状态和管线数量而变化，
 部分着色器可能不受上游支持，不保证全部转换成功。
 
-默认缓存位置：%LOCALAPPDATA%\victory\cache
+Darner 默认缓存位置：%LOCALAPPDATA%\darner\cache
+旧版 VIctory 使用 %LOCALAPPDATA%\victory\cache
   shaders\     着色器缓存
   pipelines\   渲染管线缓存
 如设置自定义缓存路径，请以「缓存管理」显示的实际目录为准。
@@ -363,12 +380,13 @@ A：随附的对应版本组件完整并被识别时无需重复下载。
    其他必要组件或更新后的版本可能仍需联网。FSR 3 文件存在
    不等于 AMD 显卡的原生 FSR 超分或实验路径一定可用。
 
-Q：如何自行替换最新的 victory.exe？
+Q：如何更新 Darner 兼容层？
 A：推荐使用以下任意一种方式：
    方法一：点击顶部「更新兼容层」，由启动器下载并校验最新版。
-   方法二：打开 https://github.com/trustno1-coder/VIctory-NVIDIA/releases/latest
-           下载上游正式版 victory.exe。
-           退出游戏、预编译任务及启动器，将新文件覆盖根目录的 victory.exe。
+   方法二：打开 https://codeberg.org/TrustNo1-Coder/Darner/releases/latest
+           下载上游正式版 darner.exe 并核实哈希。
+           退出游戏、预编译任务及启动器，把 darner.exe 放到启动器目录。
+           两个文件都存在时优先使用 darner.exe。
            重新打开 GTA6Launcher.exe；如提示未知版本，请核实来源和哈希后确认。
    不需要重新下载启动器，也不需要重新填写游戏目录及画质设置。
    保留 launcher-settings.json、nvidia-sdk 和 fidelityfx 即可。
@@ -382,7 +400,7 @@ A：打开「环境诊断」检查驱动、显存、系统提交余量及分页�
 
 Q：存档和日志在哪里？
 A：在「版本与文件」打开配置与存档目录，在「运行任务」打开日志目录。
-   默认兼容层数据位于 %LOCALAPPDATA%\victory，实际路径可能自定义。
+   Darner 默认使用 %LOCALAPPDATA%\darner，旧版使用 %LOCALAPPDATA%\victory，实际路径可自定义。
    启动器自己的画质设置位于根目录 launcher-settings.json。
 
 Q：性能报告为什么没有插帧后 FPS 或显存峰值？
@@ -424,7 +442,7 @@ src 目录包含界面、画质推荐、缓存管理、环境诊断、版本更�
 
 先退出游戏及相关运行任务，再测试新 EXE。
 确认新版本正常后，关闭启动器并替换正式 EXE。
-如果需要对接最新版 victory.exe，可让 AI 先读取上游更新说明及命令行帮助，
+如果需要对接新版 Darner，可让 AI 先读取上游更新说明及命令行帮助，
 再同步修改参数映射和组件检测。不要直接修改来源不明的二进制文件。
 
 本说明中的源码开放是指随包提供的启动器源码，
@@ -435,10 +453,10 @@ src 目录包含界面、画质推荐、缓存管理、环境诊断、版本更�
 九、项目与版本
 ------------------------------------------------------------
 
-启动器版本：V4.1.11
-参考兼容层：v2026.11.29.05（可独立更新；公开包不随附）
-上游项目：https://github.com/trustno1-coder/VIctory-NVIDIA
-发布页面：https://github.com/trustno1-coder/VIctory-NVIDIA/releases
+启动器版本：V4.1.16
+参考兼容层：Darner v2026.12.01.02（可独立更新；公开包不随附）
+上游项目：https://codeberg.org/TrustNo1-Coder/Darner
+发布页面：https://codeberg.org/TrustNo1-Coder/Darner/releases
 
 开发及编译说明：src\Build.ps1 默认将 EXE 输出至启动器根目录。
 运行时无需源码。所有第三方组件及商标归各自权利人所有，

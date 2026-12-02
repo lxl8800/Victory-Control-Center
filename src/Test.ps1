@@ -1,22 +1,24 @@
-param([switch]$WithVictory,[switch]$Online,[string]$ReportDirectory="")
+param([switch]$WithVictory,[switch]$Online,[string]$ReportDirectory="",[string]$LayerPath="")
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 $work=Join-Path ([IO.Path]::GetTempPath()) ('VCC-test-'+[Guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($work)
 $names=@('VCC_TEST_STATE','VICTORY_HOME','VICTORY_CONFIG','VICTORY_CACHE_DIR','VICTORY_DATA_DIR','VICTORY_STREAMLINE_DIR','VICTORY_FIDELITYFX_DIR')
+$names+=@($names | Where-Object {$_ -like 'VICTORY_*'} | ForEach-Object {$_ -replace '^VICTORY_','DARNER_'})
 $old=@{}
 try{
     foreach($n in $names){$old[$n]=[Environment]::GetEnvironmentVariable($n,'Process');[Environment]::SetEnvironmentVariable($n,$null,'Process')}
     $env:VICTORY_HOME=Join-Path $work 'isolated-home'
+    $env:DARNER_HOME=$env:VICTORY_HOME
     $env:VCC_TEST_STATE=Join-Path $work 'isolated-vcc'
     [void][IO.Directory]::CreateDirectory($env:VCC_TEST_STATE)
     $exe=Join-Path $work 'GTA6Launcher.exe'
     & (Join-Path $PSScriptRoot 'Build.ps1') -OutputPath $exe -TestBuild
     $tests=@('--source-test')
     if($WithVictory){
-        $victory=Join-Path $root 'victory.exe'
-        if(!(Test-Path -LiteralPath $victory -PathType Leaf)){throw 'WithVictory requires a local, trusted victory.exe.'}
-        Copy-Item -LiteralPath $victory -Destination $work
+        if(!$LayerPath){$LayerPath=Join-Path $root 'darner.exe';if(!(Test-Path -LiteralPath $LayerPath -PathType Leaf)){$LayerPath=Join-Path $root 'victory.exe'}}
+        if(!(Test-Path -LiteralPath $LayerPath -PathType Leaf)){throw 'WithVictory requires a trusted darner.exe or victory.exe.'}
+        Copy-Item -LiteralPath $LayerPath -Destination $work
         $tests+=@('--check','--capability-test','--diagnostic-test','--cache-test','--hardware-test','--update-test','--runtime-test','--ui-test')
     }
     if($Online -and !$WithVictory){throw "Online requires WithVictory."}

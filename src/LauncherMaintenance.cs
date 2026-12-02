@@ -7,9 +7,9 @@ using System.Windows;
 using System.Windows.Controls;
 
 sealed partial class LauncherWindow {
-    bool ConfirmBinaryIdentity(){
-        var current=VictoryUpdater.Inspect(Program.Exe);
-        if(!current.Usable||(!current.Verified&&!current.UserTrusted)||!VictoryUpdater.EqualHash(current.Hash,binary.Hash)){
+    bool ConfirmBinaryIdentity(string exe){
+        var current=VictoryUpdater.Inspect(exe);
+        if(!current.CanRun||!current.Matches(binary)){
             RefreshBinary();Error("兼容层文件发生变化，已取消操作，请重新检测并确认。");return false;
         }
         if(updating||Running()){runtime.Refresh();runtime.Show();return false;}
@@ -42,34 +42,42 @@ sealed partial class LauncherWindow {
                     foreach(var r in list)if(local.Usable&&VictoryUpdater.EqualHash(local.Hash,r.Hash)){VictoryUpdater.Remember(r);break;}
                     RefreshBinary();
                     if(!history&&list.Count==1&&VictoryUpdater.EqualHash(binary.Hash,list[0].Hash)){
+                        string cwd=CacheLocation.WorkingDirectory(game.Text.Trim());
+                        if(binary.Darner&&Program.NeedsDarnerMigration(cwd)){
+                            if(!PrepareLayer(cwd))return;
+                            Find<TextBlock>("UpdateProgress").Text="已完成 Darner 数据迁移";
+                        }
                         ModernDialog.Show(window,"当前已是最新正式版："+list[0].Tag,"版本检查");return;
                     }
                     var release=ReleasePicker.Choose(window,list,binary);
                     if(release!=null)InstallRelease(release);
                 }catch(Exception ex){Error(ex.Message);}
             };
-            SetUpdateState(w,"正在读取 GitHub 正式发布记录…");w.RunWorkerAsync();
+            SetUpdateState(w,"正在读取 Codeberg 上的 Darner 正式发布…");w.RunWorkerAsync();
         }catch(Exception e){SetUpdateState(null,"查询失败");Error(e.Message);}
     }
     void InstallRelease(VictoryRelease release){
         if(updating||Running()){runtime.Refresh();runtime.Show();return;}
-        string current=VictoryUpdater.Inspect(Program.Exe).Hash;
+        string destination=Program.Exe;
+        string current=VictoryUpdater.Inspect(destination).Hash;
+        string cwd=CacheLocation.WorkingDirectory(game.Text.Trim());
         var w=new BackgroundWorker{WorkerReportsProgress=true,WorkerSupportsCancellation=true};
         w.DoWork+=delegate(object sender,DoWorkEventArgs e){
-            string temp=Program.Exe+"."+Guid.NewGuid().ToString("N")+".download";
+            string temp=destination+"."+Guid.NewGuid().ToString("N")+".download";
             var watch=Stopwatch.StartNew();
             try{
                 VictoryUpdater.DownloadVerified(release,temp,delegate(long done,long size){
                     w.ReportProgress((int)(done*100/size),String.Format("{0:0.0}/{1:0.0} MiB · 平均 {2:0.0} MiB/s",done/1048576.0,size/1048576.0,done/1048576.0/Math.Max(0.1,watch.Elapsed.TotalSeconds)));
                 },delegate{return w.CancellationPending;});
                 if(w.CancellationPending){e.Cancel=true;return;}
-                if(Running())throw new InvalidOperationException("检测到 VIctory 正在运行，未替换文件。");
-                var local=VictoryUpdater.Inspect(Program.Exe);
-                if(!String.Equals(current,local.Hash,StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException("下载期间兼容层已被其他程序修改，取消替换。");
+                if(Running())throw new InvalidOperationException("检测到兼容层任务正在运行，未替换文件。");
+                var local=VictoryUpdater.Inspect(destination);
+                if(!RuntimeManager.SamePath(destination,Program.Exe)||!String.Equals(current,local.Hash,StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException("下载期间兼容层已被其他程序修改，取消替换。");
                 VictoryUpdater.Remember(release);
                 if(w.CancellationPending){e.Cancel=true;return;}
-                VictoryUpdater.InstallWithRollback(temp,Program.Exe,VictoryUpdater.RollbackPath);
-                e.Result=release.Tag;
+                VictoryUpdater.InstallDarner(temp,destination,Program.DarnerExe,VictoryUpdater.RollbackPath);
+                try{Program.MigrateDarnerData(Program.DarnerExe,cwd);}
+                catch(Exception ex){e.Result=ex.Message;return;}
             }catch(OperationCanceledException){e.Cancel=true;}
             finally{if(File.Exists(temp))File.Delete(temp);}
         };
@@ -79,11 +87,16 @@ sealed partial class LauncherWindow {
             Find<TextBlock>("UpdateProgress").Text=release.Tag+" · "+e.ProgressPercentage+"% · "+e.UserState;
         };
         w.RunWorkerCompleted+=delegate(object sender,RunWorkerCompletedEventArgs e){
-            SetUpdateState(null,e.Cancelled?"已取消，未替换兼容层":e.Error!=null?"安装失败":"安装完成");
+            if(e.Cancelled){SetUpdateState(null,"已取消，未替换兼容层");RefreshBinary();return;}
+            if(e.Error!=null){SetUpdateState(null,"安装失败");RefreshBinary();Error("下载或安装失败："+e.Error.Message);return;}
+            string migrationError=(string)e.Result;
+            SetUpdateState(null,migrationError==null?"安装完成":"新版已安装，数据迁移待完成");
             RefreshBinary();
-            if(e.Cancelled)return;
-            if(e.Error!=null)Error("下载或安装失败："+e.Error.Message);
-            else ModernDialog.Show(window,"已安装 "+e.Result+"\n已校验 SHA-256；若原兼容层有效，已保留一个可回退版本。\n游戏目录、画质、图形组件与着色器缓存保持不变。","兼容层更新");
+            if(migrationError!=null){
+                Error("Darner "+release.Tag+" 已安装，旧数据迁移未完成。\n"+migrationError+"\n解决问题后可点击「更新兼容层」重试迁移。");
+                return;
+            }
+            ModernDialog.Show(window,"已安装 Darner "+release.Tag+"\n本地文件：darner.exe\n已校验 SHA-256。原有可执行文件有效时会留存一份备份。","兼容层更新");
         };
         SetUpdateState(w,"正在下载 "+release.Tag+"；取消会在原子替换之前尽力生效。");w.RunWorkerAsync();
     }
@@ -92,7 +105,7 @@ sealed partial class LauncherWindow {
             if(updating||Running()){runtime.Refresh();runtime.Show();return;}
             var prior=VictoryUpdater.Inspect(VictoryUpdater.RollbackPath);
             if(!prior.Usable){Error("未找到有效的回退版本。");return;}
-            if(!prior.Verified&&!prior.UserTrusted){Error("回退文件未匹配已验证或已确认的哈希。请从版本列表重新下载可信版本。");return;}
+            if(!prior.CanRun){Error("回退文件未匹配已验证或已确认的哈希。请从版本列表重新下载可信版本。");return;}
             if(ModernDialog.Show(window,"将使用上一份本地版本："+(prior.Verified?prior.Tag:"已确认手动版本")+"\nSHA-256: "+prior.Hash+"\n\n当前版本如有效将保留为下一次回退项。不会清理缓存。","回退兼容层",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
             if(Running()||updating){Error("当前有运行任务，已取消。");return;}
             VictoryUpdater.RestorePrevious(Program.Exe,VictoryUpdater.RollbackPath,prior.Hash);

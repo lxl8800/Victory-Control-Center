@@ -57,7 +57,7 @@ static class PerformanceTelemetry {
                         while(!p.HasExited){
                             if(path==null){
                                 if(Directory.Exists(gameLogs)){
-                                    var found=Directory.EnumerateFiles(gameLogs,"victory-nvidia-play-*-"+pid+".log").Where(f=>File.GetCreationTimeUtc(f)>=started.AddSeconds(-3)).OrderByDescending(f=>File.GetCreationTimeUtc(f)).FirstOrDefault();
+                                    var found=RuntimeManager.PlayLogs(gameLogs,pid.ToString()).Where(f=>File.GetCreationTimeUtc(f)>=started.AddSeconds(-3)).OrderByDescending(f=>File.GetCreationTimeUtc(f)).FirstOrDefault();
                                     if(found!=null){Directory.CreateDirectory(localLogs);path=Path.Combine(localLogs,Path.GetFileName(found)+".vcc-telemetry.tsv");}
                                 }
                                 if(path==null){if(p.WaitForExit(1000))break;continue;}

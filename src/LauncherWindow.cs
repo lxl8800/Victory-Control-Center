@@ -91,7 +91,12 @@ sealed partial class LauncherWindow {
             }
             else if(!testMode&&recovery==""){
                 if(File.Exists(Program.ShellPath))game.Text=File.ReadAllText(Program.ShellPath).Trim();
-                if(File.Exists(Program.MenuPath)){LoadLegacyMenu();autoGraphics=false;}
+                string cwd=CacheLocation.WorkingDirectory(game.Text.Trim());
+                string menu=Program.MenuPath(true,cwd);
+                bool darner=VictoryUpdater.Inspect(Program.Exe).Darner;
+                bool newSettings=darner&&File.Exists(menu);
+                if(!newSettings)menu=Path.Combine(Program.DataHome(darner,cwd),"victory-settings.txt");
+                if(File.Exists(menu)){LoadLegacyMenu(menu,newSettings?"DARNER_":"VICTORY_");autoGraphics=false;}
             }
         }catch(Exception e){if(!testMode){preferencesLocked=true;Error("配置无法安全读取或保留，已暂停自动写入。请先检查原配置文件。\n"+e.Message);}}
         saveTimer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(350)};
@@ -100,7 +105,8 @@ sealed partial class LauncherWindow {
         game.TextChanged+=delegate{RefreshCacheNotice();RefreshState();RefreshGraphicsComponents();QueueSave();};
         preload.Checked+=delegate{QueueSave();};preload.Unchecked+=delegate{QueueSave();};
         mnk.Checked+=delegate{QueueSave();};mnk.Unchecked+=delegate{QueueSave();};
-        runtime=new RuntimeManager(window,delegate{return updating;},RefreshState,testMode);
+        runtime=new RuntimeManager(window,delegate{return updating;},delegate{return binary.Darner;},
+            delegate{return CacheLocation.WorkingDirectory(game.Text.Trim());},RefreshState,testMode);
         window.Loaded+=delegate{if(!testMode)StartCapabilityProbe();};
         window.Activated+=delegate{if(!updating){runtime.RefreshProcesses();RefreshBinary();RefreshGraphicsComponents();}};
         window.Closing+=OnMainClosing;
@@ -111,14 +117,14 @@ sealed partial class LauncherWindow {
     string Get(Dictionary<string,string> d,string key,string fallback){string v;return d.TryGetValue(key,out v)?v:fallback;}
     void Select(ComboBox c,string[] values,string value){int i=Array.IndexOf(values,value);if(i>=0)c.SelectedIndex=i;}
     void Defaults(){ApplyGraphicsOnly(hardware.Recommend());}
-    void LoadLegacyMenu(){
-        var d=Program.ReadSettings(Program.MenuPath);
-        Select(console,consoles,Get(d,"VICTORY_MENU_CONSOLE","series-s"));
-        Select(res,resolutions,Get(d,"VICTORY_MENU_RES","1440"));
-        Select(dlss,dlsses,Get(d,"VICTORY_MENU_DLSS","balanced"));
-        Select(fgType,types,Get(d,"VICTORY_MENU_FG_TYPE","dlss"));
-        int f;if(Int32.TryParse(Get(d,"VICTORY_MENU_FRAMEGEN","2"),out f)&&f>=0&&f<=6)framegen.SelectedIndex=f==0?0:Math.Max(1,f-1);
-        Select(fps,caps,Get(d,"VICTORY_MENU_FPS","1000"));mnk.IsChecked=Get(d,"VICTORY_MNK","0")=="1";
+    void LoadLegacyMenu(string menu,string prefix){
+        var d=Program.ReadSettings(menu);
+        Select(console,consoles,Get(d,prefix+"MENU_CONSOLE","series-s"));
+        Select(res,resolutions,Get(d,prefix+"MENU_RES","1440"));
+        Select(dlss,dlsses,Get(d,prefix+"MENU_DLSS","balanced"));
+        Select(fgType,types,Get(d,prefix+"MENU_FG_TYPE","dlss"));
+        int f;if(Int32.TryParse(Get(d,prefix+"MENU_FRAMEGEN","2"),out f)&&f>=0&&f<=6)framegen.SelectedIndex=f==0?0:Math.Max(1,f-1);
+        Select(fps,caps,Get(d,prefix+"MENU_FPS","1000"));mnk.IsChecked=Get(d,prefix+"MNK","0")=="1";
     }
     void UpdateOptions(){
         if(busy)return;busy=true;
@@ -153,13 +159,13 @@ sealed partial class LauncherWindow {
         RefreshCacheNotice();RefreshState();RefreshCapabilityUi();if(window.IsLoaded&&!testMode)StartCapabilityProbe();
     }
     void StartCapabilityProbe(){
-        if(testMode||capabilityLoading||updating||Running()||!binary.Usable||(!binary.Verified&&!binary.UserTrusted)||VictoryUpdater.EqualHash(capabilities.Hash,binary.Hash))return;
+        if(testMode||capabilityLoading||updating||!binary.CanRun||VictoryUpdater.EqualHash(capabilities.Hash,binary.Hash)||Running())return;
         capabilityLoading=true;var b=binary;
         Find<TextBlock>("CapabilityStatus").Text="正在读取兼容层命令行帮助…";
         var worker=new BackgroundWorker();
         worker.DoWork+=delegate(object s,DoWorkEventArgs e){e.Result=VictoryCapabilities.Detect(b);};
         worker.RunWorkerCompleted+=delegate(object s,RunWorkerCompletedEventArgs e){
-            capabilityLoading=false;if(e.Error==null&&VictoryUpdater.EqualHash(b.Hash,binary.Hash))capabilities=(VictoryCapabilities)e.Result;
+            capabilityLoading=false;if(e.Error==null&&b.Matches(binary))capabilities=(VictoryCapabilities)e.Result;
             RefreshCapabilityUi();RefreshState();
         };worker.RunWorkerAsync();
     }
@@ -202,7 +208,7 @@ sealed partial class LauncherWindow {
         Find<TextBox>("VccRepo").IsEnabled=!updating;
         if(runtime!=null){taskStatus.Text=runtime.Summary;taskStatus.Foreground=UiStyle.Brush(occupied||updating?"#E7BB79":"#A8E05F");cacheStatus.Text=cacheNotice;Find<TextBlock>("TasksSummary").Text=runtime.Summary;}
         placeholder.Visibility=String.IsNullOrEmpty(game.Text)?Visibility.Visible:Visibility.Collapsed;
-        versionLabel.Text=binary.Verified?binary.Tag:binary.Usable?"手动版本（未识别）":"未安装";
+        versionLabel.Text=binary.Verified?(binary.Darner?"Darner ":"VIctory ")+binary.Tag:binary.Usable?"手动版本（未识别）":"未安装";
         badge.Text=binary.Verified?"● SHA-256 校验通过":binary.Usable?(binary.UserTrusted?"● 手动版本 · 已确认":"● 手动版本 · 待确认"):"● 兼容层不可用";
         badge.Foreground=UiStyle.Brush(binary.Verified?"#A8E05F":"#F2A077");
         status.Foreground=UiStyle.Brush(binary.Usable&&g?"#B0D98A":"#D7AF79");
@@ -232,13 +238,13 @@ sealed partial class LauncherWindow {
     bool Running(){return (runtime!=null&&runtime.OwnActive)||RuntimeProcess.Any();}
     bool ConfirmBinary(){
         RefreshBinary();if(!binary.Usable){Error(binary.Error);return false;}
-        if(binary.Verified||binary.UserTrusted)return true;
+        if(binary.CanRun)return true;
         string displayedHash=binary.Hash;
-        if(ModernDialog.Show(window,"检测到手动放入的 victory.exe。文件结构有效，但尚未与 GitHub 发布记录匹配。请确认文件来自可信发布页。\n\nSHA-256: "+binary.Hash+"\n\n确认后允许使用此文件？","确认手动版本",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return false;
+        if(ModernDialog.Show(window,"检测到手动放入的 "+Path.GetFileName(Program.Exe)+"。文件结构有效，尚未与发布记录匹配。请确认文件来自可信发布页。\n\nSHA-256: "+binary.Hash+"\n\n确认后允许使用此文件？","确认手动版本",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return false;
         RefreshBinary();
         if(!binary.Usable||!VictoryUpdater.EqualHash(displayedHash,binary.Hash)){Error("确认期间兼容层文件已变化，请重新确认。");return false;}
-        VictoryUpdater.TrustManual(displayedHash);RefreshBinary();
-        return binary.Usable&&(binary.Verified||binary.UserTrusted)&&VictoryUpdater.EqualHash(displayedHash,binary.Hash);
+        VictoryUpdater.TrustManual(displayedHash,binary.Darner);RefreshBinary();
+        return binary.CanRun&&VictoryUpdater.EqualHash(displayedHash,binary.Hash);
     }
     void UpdateLatest(){CheckReleases(false);}
     void Launch(){
@@ -250,15 +256,22 @@ sealed partial class LauncherWindow {
             if(selected.FrameType=="fsr4"&&ModernDialog.Show(window,"当前选择 PC FSR / FSR 4 实验模式。此模式不能保证在 AMD 或其他显卡上正常运行；出现异常请恢复本机自动推荐。是否继续？","实验性图形模式",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
             if(!EnsureCapabilities("play",selected))return;
             if(!EnsureGameComponents(selected))return;
-            if(!ConfirmBinaryIdentity())return;
+            string cwd=Path.GetDirectoryName(Path.GetFullPath(GameFile()));
+            if(!PrepareLayer(cwd))return;
             SavePreferences();
             // Upstream F1 menu can override CLI flags. Sync only settings owned by this launcher.
-            Program.WriteSettings(Program.MenuPath,selected.MenuValues());
-            runtime.Start("游戏 / 启动任务",selected.Arguments(GameFile()),game.Text.Trim(),true,null);
+            Program.WriteSettings(Program.MenuPath(binary.Darner,cwd),selected.MenuValues(binary.Darner));
+            runtime.Start(binary,"游戏 / 启动任务",selected.Arguments(GameFile(),binary.Darner),cwd,true,null);
         }catch(Exception e){Error(e.Message);}
     }
+    bool PrepareLayer(string cwd){
+        string exe=Program.Exe;
+        if(!ConfirmBinaryIdentity(exe))return false;
+        if(binary.Darner)Program.MigrateDarnerData(exe,cwd);
+        return true;
+    }
     bool EnsureGameComponents(LauncherPreferences p){
-        var files=GraphicsFiles.Detect(CacheLocation.WorkingDirectory(game.Text.Trim()),p,hardware);
+        var files=GraphicsFiles.Detect(CacheLocation.WorkingDirectory(game.Text.Trim()),p,hardware,binary.Darner);
         var missing=new List<string>();
         foreach(var file in files)if(file.Required&&!file.Present)missing.Add(file.Name+"："+String.Join(", ",file.Missing));
         if(missing.Count==0)return true;
@@ -272,21 +285,21 @@ sealed partial class LauncherWindow {
             if(!ConfirmBinary()||!EnsureCapabilities("preload",null,true))return;
             SavePreferences();
             if(ModernDialog.Show(window,"将调用上游全量着色器预编译，不会进入游戏。\n\n中文任务窗口显示真实进度和日志；中断后可继续。部分依赖画质的变体可能在启动游戏时补充编译。是否开始？","预编译着色器",MessageBoxButton.YesNo,MessageBoxImage.Information)!=MessageBoxResult.Yes)return;
-            if(!ConfirmBinaryIdentity())return;
             string path=Path.GetDirectoryName(Path.GetFullPath(GameFile()));
+            if(!PrepareLayer(path))return;
             var loc=CacheLocation.Resolve(path,binary);
             var record=BeginCacheRecord("preload",loc,path);
-            runtime.Start("全量预编译着色器","preload "+Program.Quote(path.TrimEnd('\\'))+" --all",path,true,delegate{
+            runtime.Start(binary,"全量预编译着色器","preload "+Program.Quote(path.TrimEnd('\\'))+" --all",path,true,delegate{
                 if(File.Exists(GameFile())&&String.Equals(path,Path.GetDirectoryName(Path.GetFullPath(GameFile())),StringComparison.OrdinalIgnoreCase))Launch();
                 else Error("游戏目录已改变，为避免启动错误游戏，未自动启动。");
             },delegate(int code,bool stopped,CompileProgress progress){FinishCacheRecord(record,code,stopped,progress);});
         }catch(Exception e){Error(e.Message);}
     }
-    void OpenData(){try{Directory.CreateDirectory(Program.Home);Process.Start("explorer.exe",Program.Quote(Program.Home));}catch(Exception e){Error(e.Message);}}
+    void OpenData(){try{string home=Program.DataHome(binary.Darner,CacheLocation.WorkingDirectory(game.Text.Trim()));Directory.CreateDirectory(home);Process.Start("explorer.exe",Program.Quote(home));}catch(Exception e){Error(e.Message);}}
     void OpenProgramFolder(){try{Process.Start("explorer.exe",Program.Quote(AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\')));}catch(Exception e){Error(e.Message);}}
     void ShowDiagnostics(){
         RefreshBinary();
-        var view=new DiagnosticWindow(window,delegate{return game.Text.Trim();},delegate{return binary;},delegate{return hardware;},delegate{return updating||Running();},RunDiagnosticCommand,false,CapturePreferences);
+        var view=new DiagnosticWindow(window,delegate{return game.Text.Trim();},delegate{return binary;},delegate{return hardware;},delegate{return updating||Running();},RunDiagnosticCommand,runtime.GameLogFolders,false,CapturePreferences);
         view.ShowDialog();
     }
     void RunDiagnosticCommand(string cmd){
@@ -301,9 +314,10 @@ sealed partial class LauncherWindow {
                 default:throw new InvalidOperationException("不支持的诊断命令。");
             }
             if(!ConfirmBinary()||!EnsureCapabilities(cmd))return;
-            if(ModernDialog.Show(window,description+"\n\n将使用当前 victory.exe 的原生命令，结果见任务管理日志。是否继续？",name,MessageBoxButton.YesNo,MessageBoxImage.Information,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
-            if(!ConfirmBinaryIdentity())return;
-            runtime.Start(name,cmd,CacheLocation.WorkingDirectory(game.Text.Trim()),true,null);
+            if(ModernDialog.Show(window,description+"\n\n将使用当前兼容层的原生命令，结果见任务管理日志。是否继续？",name,MessageBoxButton.YesNo,MessageBoxImage.Information,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+            string cwd=CacheLocation.WorkingDirectory(game.Text.Trim());
+            if(!PrepareLayer(cwd))return;
+            runtime.Start(binary,name,cmd,cwd,true,null);
         }catch(Exception e){Error(e.Message);}
     }
     readonly string[] pageNames={"Home","Graphics","Cache","Diagnostics","Performance","Tasks","Version"};
@@ -361,7 +375,7 @@ sealed partial class LauncherWindow {
     void RefreshGraphicsComponents(){
         var label=Find<TextBlock>("ComponentsStatus");
         try{
-            var list=GraphicsFiles.Detect(CacheLocation.WorkingDirectory(game.Text.Trim()),CapturePreferences(),hardware);
+            var list=GraphicsFiles.Detect(CacheLocation.WorkingDirectory(game.Text.Trim()),CapturePreferences(),hardware,binary.Darner);
             label.Text="DLSS： "+list[0].Status+"    |    FSR 3： "+list[1].Status;
             label.ToolTip="按当前画质及上游搜索顺序检测（不代表实际运行能力）";
             foreach(var file in list)label.ToolTip+="\n"+file.Name+"："+(file.Required?file.Directory:"当前未使用，无需安装。");
@@ -407,7 +421,7 @@ sealed partial class LauncherWindow {
     }
     void RefreshPerfList(bool latest){
         if(perfLoading)return;
-        var logs=PerformanceReport.Logs();if(latest)perfPath=logs.Length==0?"":logs[0];
+        var logs=PerformanceReport.Logs(runtime.GameLogFolders());if(latest)perfPath=logs.Length==0?"":logs[0];
         var combo=Find<ComboBox>("PerfLogs");perfSelecting=true;combo.Items.Clear();
         if(!String.IsNullOrEmpty(perfPath)&&Array.IndexOf(logs,perfPath)<0){var item=new ComboBoxItem{Content=Path.GetFileName(perfPath),Tag=perfPath};combo.Items.Add(item);}
         foreach(string path in logs)combo.Items.Add(new ComboBoxItem{Content=Path.GetFileName(path),Tag=path});
@@ -486,16 +500,14 @@ sealed partial class LauncherWindow {
             if(updating||Running()){runtime.Refresh();runtime.Show();return;}
             if(!ConfirmBinary()||!EnsureCapabilities("clear-shaders")||!EnsureCapabilities("config"))return;
             string cwd=CacheLocation.WorkingDirectory(game.Text.Trim());
-            var loc=CacheLocation.Resolve(cwd,binary);
+            var loc=CacheLocation.Resolve(cwd,binary,true);
             if(!loc.Known){Error("实际缓存路径未确认，已取消清理："+loc.Error);return;}
             if(ModernDialog.Show(window,"将调用上游 clear-shaders，清理下列实际缓存目录中的 shaders 与 pipelines（包含仍有效的缓存）：\n\n"+loc.Root+"\n\n下次游戏运行或预编译需要重建。按当前上游命令设计，游戏存档、配置、日志、images 和显卡驱动自身缓存不受影响。\n\n这不是仅清理过期项，是否确认清理全部？","清理全部着色器缓存",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
-            if(Running()||updating){runtime.Refresh();runtime.Show();return;}
-            var latest=VictoryUpdater.Inspect(Program.Exe);
-            if(!VictoryUpdater.EqualHash(latest.Hash,binary.Hash)){Error("兼容层已变化，请重新确认缓存路径。");return;}
-            var checkedLoc=CacheLocation.Resolve(cwd,latest);
+            if(!PrepareLayer(cwd))return;
+            var checkedLoc=CacheLocation.Resolve(cwd,binary,true);
             if(!checkedLoc.Known||!String.Equals(checkedLoc.Root,loc.Root,StringComparison.OrdinalIgnoreCase)){Error("缓存路径发生变化或无法确认，已取消清理。");return;}
             var record=BeginCacheRecord("clear",loc,game.Text.Trim());
-            runtime.Start("清理着色器","clear-shaders",cwd,true,null,delegate(int code,bool stopped,CompileProgress progress){FinishCacheRecord(record,code,stopped,progress);});
+            runtime.Start(binary,"清理着色器","clear-shaders",cwd,true,null,delegate(int code,bool stopped,CompileProgress progress){FinishCacheRecord(record,code,stopped,progress);});
         }catch(Exception e){Error(e.Message);}
     }
     void OpenUrl(){try{Process.Start(VictoryUpdater.Repo+"/releases/latest");}catch(Exception e){Error(e.Message);}}

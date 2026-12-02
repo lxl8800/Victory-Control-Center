@@ -6,7 +6,7 @@ using System.Text.RegularExpressions;
 static class LogRetention {
     internal const int Limit=10;
     static readonly Regex Task=new Regex(@"\Atask-\d{8}-\d{6}-\d{3}-[a-f0-9]{6}\.log\z",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
-    static readonly Regex Telemetry=new Regex(@"\Avictory-nvidia-play-\d{8}-\d{6}-\d+\.log\.vcc-telemetry\.tsv\z",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
+    static readonly Regex Telemetry=new Regex(@"\A(?:darner|victory-nvidia)-play-\d{8}-\d{6}-\d+\.log\.vcc-telemetry\.tsv\z",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
     internal static void Prune(string directory,bool telemetry,string current=null){
         try{
             if(!Directory.Exists(directory)||(File.GetAttributes(directory)&FileAttributes.ReparsePoint)!=0)return;

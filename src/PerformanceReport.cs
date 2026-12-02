@@ -18,10 +18,11 @@ sealed class PerformanceReport {
     internal string RequestedType="未记录",RequestedCount="未记录",LiveRequest="",LastFgEvidence="",LastDlssEvidence="",DriverStatus="",FsrActualType="",Telemetry="未记录";
     internal string End="未确认结束";
     internal List<double> Graph=new List<double>();
-    internal static string[] Logs(){
+    internal static string[] Logs(IEnumerable<string> directories){
         try{
-            if(!Directory.Exists(RuntimeManager.GameLogs))return new string[0];
-            return Directory.GetFiles(RuntimeManager.GameLogs,"victory-nvidia-play-*.log").OrderByDescending(p=>File.GetLastWriteTimeUtc(p)).Take(100).ToArray();
+            return directories.SelectMany(d=>RuntimeManager.PlayLogs(d))
+                .Select(path=>new FileInfo(path)).OrderByDescending(file=>file.LastWriteTimeUtc)
+                .GroupBy(file=>file.Name,StringComparer.OrdinalIgnoreCase).Take(100).Select(group=>group.First().FullName).ToArray();
         }catch{return new string[0];}
     }
     static double Num(string s){return Double.Parse(s,CultureInfo.InvariantCulture);}
@@ -95,7 +96,7 @@ sealed class PerformanceReport {
         var upscaleRx=new Regex(@"DLSS per frame: [\d.]+ upscalings by DLSS, [\d.]+ failed, [\d.]+ left to the title's FidelityFX \((\d+) by DLSS so far\)",RegexOptions.IgnoreCase);
         DateTimeOffset? previousDlss=null;double rateFrames=0,rateSeconds=0;
         while((line=reader.ReadLine())!=null){
-            if(header)foreach(Match kv in Regex.Matches(line,@"\b(VICTORY_MENU_(?:CONSOLE|RES|S_RES|DLSS|FG_TYPE|FRAMEGEN|FPS))=([A-Za-z0-9_-]+)"))keys[kv.Groups[1].Value]=kv.Groups[2].Value;
+            if(header)foreach(Match kv in Regex.Matches(line,@"\b(?:VICTORY|DARNER)_MENU_(CONSOLE|RES|S_RES|DLSS|FG_TYPE|FRAMEGEN|FPS)=([A-Za-z0-9_-]+)"))keys[kv.Groups[1].Value]=kv.Groups[2].Value;
             var frame=frameRx.Match(line);
             if(frame.Success){
                 header=false;
@@ -144,9 +145,9 @@ sealed class PerformanceReport {
             if(Regex.IsMatch(line,@"^\S+\s+ERROR\s"))Errors++;
             if(line.Contains("title suspended; ending the title")||line.Contains("window closed: suspending the title"))closed=true;
         }
-        if(keys.Count>0)Settings=String.Join("  /  ",keys.Select(x=>x.Key.Replace("VICTORY_MENU_","")+": "+x.Value).ToArray());
-        string v;if(keys.TryGetValue("VICTORY_MENU_FG_TYPE",out v))RequestedType=v;
-        if(keys.TryGetValue("VICTORY_MENU_FRAMEGEN",out v))RequestedCount=v;
+        if(keys.Count>0)Settings=String.Join("  /  ",keys.Select(x=>x.Key+": "+x.Value).ToArray());
+        string v;if(keys.TryGetValue("FG_TYPE",out v))RequestedType=v;
+        if(keys.TryGetValue("FRAMEGEN",out v))RequestedCount=v;
         if(Samples>0){
             int step=Math.Max(1,(int)Math.Ceiling(fps.Count/180.0));for(int i=0;i<fps.Count;i+=step)Graph.Add(fps.Skip(i).Take(step).Average());
             fps.Sort();ms.Sort();Median=Pick(fps,0.5);Low=Pick(fps,0.05);Average=fps.Average();FrameMs=Pick(ms,0.5);

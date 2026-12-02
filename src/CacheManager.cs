@@ -27,27 +27,58 @@ sealed class CacheLocation {
         if(String.IsNullOrWhiteSpace(path))throw new InvalidDataException("缓存路径为空。");
         return Path.GetFullPath(Path.IsPathRooted(path)?path:Path.Combine(cwd,path));
     }
-    internal static CacheLocation Resolve(string cwd,VictoryBinary binary){
+    internal static CacheLocation Resolve(string cwd,VictoryBinary binary,bool forTask=false){
         var location=new CacheLocation{Cwd=cwd};
-        if(binary==null||!binary.Usable||(!binary.Verified&&!binary.UserTrusted)){
-            location.Error="请先安装或确认可信的 victory.exe，才能读取实际缓存配置。";return location;
+        if(binary==null||!binary.CanRun){
+            location.Error="请先安装或确认可信的兼容层，才能读取实际缓存配置。";return location;
         }
         try{
-            var current=VictoryUpdater.Inspect(Program.Exe);
-            if(!current.Usable||(!current.Verified&&!current.UserTrusted)||!VictoryUpdater.EqualHash(current.Hash,binary.Hash))throw new InvalidOperationException("兼容层文件已变化，请刷新。");
-            using(var p=new Process{StartInfo=new ProcessStartInfo(Program.Exe,"config"){WorkingDirectory=cwd,UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8,StandardErrorEncoding=Encoding.UTF8}}){
-                var o=new StringBuilder();var err=new StringBuilder();
-                p.OutputDataReceived+=delegate(object s,DataReceivedEventArgs e){if(e.Data!=null)o.AppendLine(e.Data);};
-                p.ErrorDataReceived+=delegate(object s,DataReceivedEventArgs e){if(e.Data!=null)err.AppendLine(e.Data);};
-                if(!p.Start())throw new InvalidOperationException("无法读取 VIctory 配置。");
-                p.BeginOutputReadLine();p.BeginErrorReadLine();
-                if(!p.WaitForExit(6000)){try{p.Kill();}catch{}throw new TimeoutException("读取缓存路径超时。");}
-                p.WaitForExit();
-                if(p.ExitCode!=0)throw new InvalidOperationException("上游 config 退出码 "+p.ExitCode+"："+err.ToString().Trim());
-                location.Root=Parse(o.ToString(),cwd);
-            }
+            string exe=Program.Exe;
+            var current=VictoryUpdater.Inspect(exe);
+            if(!current.CanRun||!current.Matches(binary))throw new InvalidOperationException("兼容层文件已变化，请刷新。");
+            var start=VictoryCapabilities.Probe(exe,"config",cwd);
+            string probe=VictoryCapabilities.IsolateDarnerHome(start);
+            Program.ConfigureLayer(start,current.Darner);
+            string stderr;
+            location.Root=Parse(VictoryCapabilities.ReadProbe(start,6000,out stderr),cwd);
+            if(RuntimeManager.SamePath(location.Root,Path.Combine(probe,"cache")))
+                location.Root=Path.Combine(forTask?Program.Home(true,cwd):Program.DataHome(true,cwd),"cache");
         }catch(Exception e){location.Error=e.Message;}
         return location;
+    }
+    internal static bool TestDarnerProbe(VictoryBinary binary){
+        string previous=Environment.GetEnvironmentVariable("DARNER_HOME"),legacy=Environment.GetEnvironmentVariable("VICTORY_HOME"),local=Environment.GetEnvironmentVariable("LOCALAPPDATA");
+        string cwd=Path.Combine(Path.GetTempPath(),"vcc-probe-test-"+Guid.NewGuid().ToString("N"));
+        string oldHome=Path.Combine(cwd,"victory"),newHome=Path.Combine(cwd,"darner");
+        string old=Path.Combine(oldHome,"victory-settings.txt"),modern=Path.Combine(newHome,"darner-settings.txt");
+        string marker=Path.Combine(oldHome,"cache-fixture");
+        string toml=Path.Combine(cwd,"victory.toml");
+        Directory.CreateDirectory(oldHome);
+        try{
+            Environment.SetEnvironmentVariable("DARNER_HOME",null);
+            Environment.SetEnvironmentVariable("VICTORY_HOME",null);
+            Environment.SetEnvironmentVariable("LOCALAPPDATA",cwd);
+            File.WriteAllText(old,"VICTORY_MENU_RES=4k\nVICTORY_MENU_TEXTURE=example\n",Program.UTF8);
+            File.WriteAllText(marker,"keep",Program.UTF8);
+            var c=VictoryCapabilities.Detect(binary);
+            var preview=Resolve(cwd,binary);
+            var task=Resolve(cwd,binary,true);
+            if(!RuntimeManager.SamePath(preview.Root,Path.Combine(oldHome,"cache"))||
+                !RuntimeManager.SamePath(task.Root,Path.Combine(newHome,"cache")))return false;
+            File.WriteAllText(toml,"[paths]\ncache_dir = 'test-custom-cache'\n",Program.UTF8);
+            var location=Resolve(cwd,binary);
+            if(!c.Known||!RuntimeManager.SamePath(location.Root,Path.Combine(cwd,"test-custom-cache"))||Directory.Exists(newHome)||!Program.NeedsDarnerMigration(cwd))return false;
+            Program.MigrateDarnerData(Program.Exe,cwd);
+            Program.MigrateDarnerData(Program.Exe,cwd);
+            return !Program.NeedsDarnerMigration(cwd)&&!Directory.Exists(oldHome)&&
+                Program.ReadSettings(modern)["DARNER_MENU_TEXTURE"]=="example"&&
+                File.ReadAllText(Path.Combine(newHome,"cache-fixture"))=="keep"&&RuntimeManager.SamePath(Program.DataHome(false,cwd),newHome);
+        }finally{
+            Environment.SetEnvironmentVariable("DARNER_HOME",previous);
+            Environment.SetEnvironmentVariable("VICTORY_HOME",legacy);
+            Environment.SetEnvironmentVariable("LOCALAPPDATA",local);
+            Directory.Delete(cwd,true);
+        }
     }
 }
 sealed class CacheSize {
@@ -227,7 +258,7 @@ sealed class CacheWindow:Window {
         var heading=UiStyle.Text("着色器缓存管理",22,"#A8E05F");heading.FontWeight=FontWeights.Bold;body.Children.Add(heading);
         notice=UiStyle.Text("更新兼容层时自动保留缓存；不会自动删除旧文件。",12,"#A0A7B2");notice.Margin=new Thickness(0,6,0,13);body.Children.Add(notice);
         var loc=new StackPanel();Card(body).Child=loc;
-        loc.Children.Add(UiStyle.Text("实际缓存目录 · 来自 victory.exe config",14,"#ECEEF2"));
+        loc.Children.Add(UiStyle.Text("实际缓存目录 · 来自兼容层 config",14,"#ECEEF2"));
         path=UiStyle.Text("等待读取…",12,"#B8C3CE");path.Margin=new Thickness(0,7,0,7);loc.Children.Add(path);
         version=UiStyle.Text("",11,"#A0A7B2");loc.Children.Add(version);
         var open=new WrapPanel{Margin=new Thickness(0,10,0,0)};loc.Children.Add(open);
@@ -245,7 +276,7 @@ sealed class CacheWindow:Window {
         history=UiStyle.Text("等待读取…",12,"#BCC7D2");history.Margin=new Thickness(0,7,0,0);record.Children.Add(history);
         var rules=new StackPanel();Card(body).Child=rules;
         rules.Children.Add(UiStyle.Text("什么时候需要重编译？",14,"#ECEEF2"));
-        var info=UiStyle.Text("• 改分辨率 / DLSS / 插帧：通常保留缓存，可能补充编译。\n• 更新 victory.exe / 显卡驱动 / 游戏文件：部分缓存可能失效，建议先复用，再预编译补齐。\n• 空间不足、怀疑缓存损坏时：才考虑手动清理。清理会删除 shaders 与 pipelines 中的全部缓存（含有效项），下次需重建；不清理游戏存档、配置、日志、images 或显卡驱动自身缓存。\n• 目录存在、版本一致或退出码 0，都不能保证所有着色器转换成功。没有可靠依据时不自动识别或删除“过期”文件。",12,"#A0A7B2");info.Margin=new Thickness(0,7,0,0);rules.Children.Add(info);
+        var info=UiStyle.Text("• 改分辨率 / DLSS / 插帧：通常保留缓存，可能补充编译。\n• 更新兼容层 / 显卡驱动 / 游戏文件：部分缓存可能失效，建议先复用，再预编译补齐。\n• 空间不足、怀疑缓存损坏时：才考虑手动清理。清理会删除 shaders 与 pipelines 中的全部缓存（含有效项），下次需重建；不清理游戏存档、配置、日志、images 或显卡驱动自身缓存。\n• 目录存在、版本一致或退出码 0，都不能保证所有着色器转换成功。没有可靠依据时不自动识别或删除“过期”文件。",12,"#A0A7B2");info.Margin=new Thickness(0,7,0,0);rules.Children.Add(info);
         var actions=new WrapPanel();body.Children.Add(actions);
         preBtn=Btn("预编译 / 补齐缓存",delegate{if(blocked()){ModernDialog.Show(this,"请先结束当前运行任务。");return;}Close();preload();});actions.Children.Add(preBtn);
         clearBtn=Btn("清理全部着色器缓存…",delegate{if(blocked()){ModernDialog.Show(this,"请先结束当前运行任务。");return;}Close();clear();});actions.Children.Add(clearBtn);

@@ -40,27 +40,49 @@ sealed class VictoryCapabilities {
         if(!c.commands.Contains("play")||!c.executableArgument||c.play.Count==0)c.Error="无法识别当前 play 命令格式，请检查上游帮助或适配源码。";
         return c;
     }
-    static string Help(string exe,string args){
-        using(var p=new Process{StartInfo=new ProcessStartInfo(exe,args){WorkingDirectory=Path.GetDirectoryName(exe),UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8,StandardErrorEncoding=Encoding.UTF8}}){
-            var o=new StringBuilder();var e=new StringBuilder();
-            p.OutputDataReceived+=delegate(object s,DataReceivedEventArgs x){if(x.Data!=null)o.AppendLine(x.Data);};
-            p.ErrorDataReceived+=delegate(object s,DataReceivedEventArgs x){if(x.Data!=null)e.AppendLine(x.Data);};
-            if(!p.Start())throw new InvalidOperationException("无法启动帮助命令。");
+    internal static string Help(string exe,string args,bool isolate,string cwd=null){
+        var start=Probe(exe,args,cwd??Path.GetDirectoryName(exe));
+        if(isolate)IsolateDarnerHome(start);
+        string stderr;
+        return ReadProbe(start,4000,out stderr)+"\n"+stderr;
+    }
+    internal static ProcessStartInfo Probe(string exe,string args,string cwd){
+        return new ProcessStartInfo(exe,args){WorkingDirectory=cwd,UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8,StandardErrorEncoding=Encoding.UTF8};
+    }
+    internal static string IsolateDarnerHome(ProcessStartInfo start){
+        string home=Path.Combine(Path.GetTempPath(),"vcc-layer-probe-"+Guid.NewGuid().ToString("N"));
+        start.EnvironmentVariables["DARNER_HOME"]=home;
+        return home;
+    }
+    internal static string ReadProbe(ProcessStartInfo start,int timeout,out string stderr){
+        using(var p=new Process{StartInfo=start}){
+            var output=new StringBuilder();
+            var errors=new StringBuilder();
+            p.OutputDataReceived+=delegate(object s,DataReceivedEventArgs x){if(x.Data!=null)output.AppendLine(x.Data);};
+            p.ErrorDataReceived+=delegate(object s,DataReceivedEventArgs x){if(x.Data!=null)errors.AppendLine(x.Data);};
+            if(!p.Start())throw new InvalidOperationException("无法启动兼容层命令："+start.Arguments);
             p.BeginOutputReadLine();p.BeginErrorReadLine();
-            if(!p.WaitForExit(4000)){try{p.Kill();}catch{}throw new TimeoutException("兼容层帮助查询超时："+args);}
-            p.WaitForExit();if(p.ExitCode!=0)throw new InvalidDataException("帮助命令退出码："+p.ExitCode+" "+args);
-            return o.ToString()+"\n"+e.ToString();
+            if(!p.WaitForExit(timeout)){try{p.Kill();}catch{}throw new TimeoutException("兼容层查询超时："+start.Arguments);}
+            p.WaitForExit();
+            stderr=errors.ToString();
+            if(p.ExitCode!=0)throw new InvalidDataException("兼容层 "+start.Arguments+" 退出码 "+p.ExitCode+"："+stderr.Trim());
+            return output.ToString();
         }
     }
     internal static VictoryCapabilities Detect(VictoryBinary binary){
         var c=new VictoryCapabilities{Hash=binary==null?"":binary.Hash};
-        if(binary==null||!binary.Usable||(!binary.Verified&&!binary.UserTrusted)){c.Error="未知或未确认的兼容层不会自动执行。请先确认可信来源。";return c;}
+        if(binary==null||!binary.CanRun){c.Error="未知或未确认的兼容层不会自动执行。请先确认可信来源。";return c;}
         try{
-            var current=VictoryUpdater.Inspect(Program.Exe);
-            if(!current.Usable||(!current.Verified&&!current.UserTrusted)||!VictoryUpdater.EqualHash(current.Hash,binary.Hash))throw new InvalidOperationException("兼容层已变化，请重新检测。");
-            string root=Help(Program.Exe,"--help"),ph=Help(Program.Exe,"play --help"),pre="";
-            if(Regex.IsMatch(root,@"(?m)^[ \t]{2,}preload[ \t]{2,}"))pre=Help(Program.Exe,"preload --help");
+            string exe=Program.Exe;
+            var current=VictoryUpdater.Inspect(exe);
+            if(!current.CanRun||!current.Matches(binary))throw new InvalidOperationException("兼容层已变化，请重新检测。");
+            string root=Help(exe,"--help",true),ph=Help(exe,"play --help",true),pre="";
+            if(Regex.IsMatch(root,@"(?m)^[ \t]{2,}preload[ \t]{2,}"))pre=Help(exe,"preload --help",true);
             c=Parse(root,ph,pre);c.Hash=binary.Hash;
+            bool darnerHelp=Regex.IsMatch(ph,@"(?m)^\s*--set\b[^\r\n]*\bDARNER_[A-Z_]+=");
+            bool victoryHelp=Regex.IsMatch(ph,@"(?m)^\s*--set\b[^\r\n]*\bVICTORY_[A-Z_]+=");
+            if(current.Darner?victoryHelp&&!darnerHelp:darnerHelp&&!victoryHelp)
+                c.Error="兼容层名称或发布记录与帮助中的设置名称不一致，请从发布页获取对应版本。";
         }catch(Exception e){c.Error=e.Message;}
         return c;
     }

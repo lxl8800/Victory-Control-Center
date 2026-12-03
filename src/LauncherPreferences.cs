@@ -6,17 +6,23 @@ using System.Web.Script.Serialization;
 static class GraphicsOptions {
     internal static readonly string[] ConsoleModes={"series-x","series-s"};
     internal static readonly string[] Resolutions={"1440","1080to1440","4k"};
+    internal static readonly string[] SeriesSOutputs={"1080","1440"};
     internal static readonly string[] DlssModes={"quality","balanced","performance","ultraperformance","dlaa","off"};
     internal static readonly string[] FrameTypes={"auto","dlss","fsr","fsr4"};
     internal static readonly int[] FrameCounts={0,2,3,4,5,6};
     internal static readonly string[] FrameLimits={"1000","30","60","120"};
+    internal static string SeriesSOutputFor(string output,string dlss,string frameType){
+        return dlss=="off"||frameType=="fsr4"?"1080":output;
+    }
 }
 
 sealed class LauncherPreferences {
     public int SchemaVersion {get;set;}
     public string GameDirectory {get;set;}
+    public string CacheDirectory {get;set;}
     public string ConsoleMode {get;set;}
     public string Resolution {get;set;}
+    public string SeriesSOutput {get;set;}
     public string Dlss {get;set;}
     public string FrameType {get;set;}
     public int FrameCount {get;set;}
@@ -25,7 +31,7 @@ sealed class LauncherPreferences {
     public bool MouseKeyboard {get;set;}
     public bool AutoGraphics {get;set;}
     public LauncherPreferences(){
-        SchemaVersion=1;GameDirectory="";ConsoleMode="series-s";Resolution="1440";Dlss="balanced";FrameType="dlss";FrameCount=2;Fps="1000";
+        SchemaVersion=1;GameDirectory="";CacheDirectory="";ConsoleMode="series-s";Resolution="1440";SeriesSOutput="1080";Dlss="balanced";FrameType="dlss";FrameCount=2;Fps="1000";
     }
     internal static string PathName {get{return Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"launcher-settings.json");}}
     internal static LauncherPreferences Load(string path){
@@ -46,7 +52,9 @@ sealed class LauncherPreferences {
     internal void Validate(){
         if(SchemaVersion!=1)throw new NotSupportedException("不支持的配置版本："+SchemaVersion);
         if(GameDirectory==null||GameDirectory.IndexOfAny(new[]{'\0','\r','\n','"'})>=0)throw new InvalidDataException("无效的游戏目录。");
+        CacheDirectory=CacheLocation.NormalizeOverride(CacheDirectory);
         if(Array.IndexOf(GraphicsOptions.ConsoleModes,ConsoleMode)<0||Array.IndexOf(GraphicsOptions.Resolutions,Resolution)<0||
+            Array.IndexOf(GraphicsOptions.SeriesSOutputs,SeriesSOutput)<0||
             Array.IndexOf(GraphicsOptions.DlssModes,Dlss)<0||Array.IndexOf(GraphicsOptions.FrameTypes,FrameType)<0||
             Array.IndexOf(GraphicsOptions.FrameLimits,Fps)<0||Array.IndexOf(GraphicsOptions.FrameCounts,FrameCount)<0)
             throw new InvalidDataException("画质配置字段超出支持范围。");
@@ -84,7 +92,9 @@ sealed class LauncherPreferences {
     }
     internal Dictionary<string,string> MenuValues(bool darner=false){
         string prefix=darner?"DARNER_":"VICTORY_";
-        return new Dictionary<string,string>{{prefix+"MENU_CONSOLE",ConsoleMode},{prefix+"MENU_RES",Resolution},{prefix+"MENU_S_RES",Program.SizeFor(Dlss)},{prefix+"MENU_DLSS",Dlss},{prefix+"MENU_FG_TYPE",FrameType},{prefix+"MENU_FRAMEGEN",FrameCount.ToString()},{prefix+"MENU_FPS",Fps},{prefix+"MNK",MouseKeyboard?"1":"0"}};
+        var values=new Dictionary<string,string>{{prefix+"MENU_CONSOLE",ConsoleMode},{prefix+"MENU_RES",Resolution},{prefix+"MENU_S_RES",Program.SizeFor(Dlss)},{prefix+"MENU_DLSS",Dlss},{prefix+"MENU_FG_TYPE",FrameType},{prefix+"MENU_FRAMEGEN",FrameCount.ToString()},{prefix+"MENU_FPS",Fps},{prefix+"MNK",MouseKeyboard?"1":"0"}};
+        if(darner&&ConsoleMode=="series-s")values["DARNER_MENU_S_OUT"]=GraphicsOptions.SeriesSOutputFor(SeriesSOutput,Dlss,FrameType)=="1440"?"1440":"";
+        return values;
     }
     internal string Arguments(string gameFile,bool darner=false){
         return "play "+Program.Quote(gameFile)+(ConsoleMode=="series-s"?" --series-s":"")+" --res "+Resolution+" --dlss "+Dlss+" --fg-type "+FrameType+" --fps "+Fps+(FrameCount>0?" --framegen "+FrameCount:"")+(Preload?" --preload":"")+" --set "+(darner?"DARNER_MNK=":"VICTORY_MNK=")+(MouseKeyboard?"1":"0")+
@@ -93,16 +103,23 @@ sealed class LauncherPreferences {
     internal static bool Test(){
         string root=Path.Combine(Path.GetTempPath(),"victory-preferences-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(root);string path=Path.Combine(root,"settings.json");
         try{
-            var p=new LauncherPreferences{GameDirectory=@"D:\My Game",ConsoleMode="series-x",Resolution="4k",Dlss="performance",FrameType="auto",FrameCount=3,Fps="60",Preload=true,MouseKeyboard=true,AutoGraphics=true};
+            var p=new LauncherPreferences{GameDirectory=@"D:\My Game",CacheDirectory=@"D:\Shader Cache",ConsoleMode="series-x",Resolution="4k",SeriesSOutput="1440",Dlss="performance",FrameType="auto",FrameCount=3,Fps="60",Preload=true,MouseKeyboard=true,AutoGraphics=true};
             p.Save(path);var q=Load(path);
-            if(q.GameDirectory!=p.GameDirectory||q.ConsoleMode!=p.ConsoleMode||q.Resolution!=p.Resolution||q.Dlss!=p.Dlss||q.FrameType!=p.FrameType||q.FrameCount!=3||q.Fps!="60"||!q.Preload||!q.MouseKeyboard||!q.AutoGraphics)return false;
+            if(q.GameDirectory!=p.GameDirectory||q.CacheDirectory!=p.CacheDirectory||q.ConsoleMode!=p.ConsoleMode||q.Resolution!=p.Resolution||q.SeriesSOutput!=p.SeriesSOutput||q.Dlss!=p.Dlss||q.FrameType!=p.FrameType||q.FrameCount!=3||q.Fps!="60"||!q.Preload||!q.MouseKeyboard||!q.AutoGraphics)return false;
             string args=q.Arguments(Path.Combine(q.GameDirectory,Program.GameName));
             if(args!="play \"D:\\My Game\\game_scarlett_master.exe\" --res 4k --dlss performance --fg-type auto --fps 60 --framegen 3 --preload --set VICTORY_MNK=1")return false;
             if(q.MenuValues()["VICTORY_MENU_FRAMEGEN"]!="3")return false;
             if(q.MenuValues(true)["DARNER_MENU_FRAMEGEN"]!="3"||!q.Arguments(@"D:\My Game\game_scarlett_master.exe",true).EndsWith("--set DARNER_MNK=1 --set DARNER_KEEP_OLD_SHADERS=1"))return false;
             q.ConsoleMode="series-s";q.FrameCount=0;q.Preload=false;q.MouseKeyboard=false;q.Save(path);q=Load(path);args=q.Arguments(Path.Combine(q.GameDirectory,Program.GameName));
             if(!(args.Contains(" --series-s")&&!args.Contains(" --framegen")&&!args.Contains(" --preload")&&args.EndsWith("VICTORY_MNK=0")&&q.MenuValues()["VICTORY_MENU_FRAMEGEN"]=="0"))return false;
+            if(q.MenuValues(true)["DARNER_MENU_S_OUT"]!="1440"||!q.Arguments("test.exe",true).Contains("--series-s")||q.MenuValues().ContainsKey("VICTORY_MENU_S_OUT"))return false;
+            q.Dlss="off";if(q.MenuValues(true)["DARNER_MENU_S_OUT"]!="")return false;
             if(Load(BackupPath(path)).ConsoleMode!="series-x")return false;
+            var fields=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(File.ReadAllText(path));fields.Remove("CacheDirectory");fields.Remove("SeriesSOutput");
+            File.WriteAllText(path,new JavaScriptSerializer().Serialize(fields),Program.UTF8);
+            q=Load(path);if(q.CacheDirectory!=""||q.SeriesSOutput!="1080")return false;
+            q.CacheDirectory="relative-cache";
+            try{q.Validate();return false;}catch(InvalidDataException){}
             File.WriteAllText(path,"{bad JSON");string note;var restored=LoadRecover(path,out note);
             if(restored==null||restored.ConsoleMode!="series-x"||File.ReadAllText(InvalidPath(path))!="{bad JSON"||note=="")return false;
             restored.Save(path);if(Load(path).ConsoleMode!="series-x"||Load(BackupPath(path)).ConsoleMode!="series-x")return false;

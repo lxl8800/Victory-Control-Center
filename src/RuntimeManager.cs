@@ -211,6 +211,11 @@ sealed class RuntimeManager {
         var current=VictoryUpdater.Inspect(executable);
         if(!current.CanRun||!current.Matches(expected))
             throw new InvalidOperationException("兼容层文件已变化，请重新检测。");
+        if(current.Darner&&CacheLocation.OverrideDirectory!=""){
+            if(!Directory.Exists(CacheLocation.OverrideDirectory))throw new DirectoryNotFoundException("指定的缓存目录不可用，请在缓存管理中修改或恢复默认位置。");
+            var cache=CacheLocation.Resolve(cwd,current,true);
+            if(!cache.Known)throw new InvalidOperationException("无法确认指定的缓存目录："+cache.Error);
+        }
         StartCore(executable,task,args,cwd,redirect,redirect&&args.StartsWith("play ",StringComparison.Ordinal),launchWhenDone,onCompleted,current.Darner);
     }
 #if VCC_PAGE_TESTS

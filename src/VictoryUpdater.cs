@@ -15,12 +15,37 @@ sealed class VictoryBinary {
     }
 }
 sealed class VictoryRelease {
-    public string Tag, Url, Hash, Notes, Published;
+    public string Tag, Url, Page, Hash, Notes, Published;
     public long Size;
+    internal bool CanDownload { get { return !String.IsNullOrEmpty(Url); } }
 }
 static class VictoryUpdater {
-    internal const string Repo="https://codeberg.org/TrustNo1-Coder/Darner";
-    const string ReleasesApi="https://codeberg.org/api/v1/repos/TrustNo1-Coder/Darner/releases";
+    internal const string Repo="https://codefloe.com/TrustNo1/Darner";
+    static string SourcePath { get { return Path.Combine(Path.GetDirectoryName(Program.ShellPath),"darner-release-source.txt"); } }
+    internal static string NormalizeSource(string input){
+        Uri uri;
+        var match=Regex.Match((input??"").Trim(),@"\Ahttps://(codefloe\.com|codeberg\.org|github\.com)/([a-z0-9_][a-z0-9_.-]{0,99})/([a-z0-9_][a-z0-9_.-]{0,99})(?:/releases(?:/latest)?)?/?\z",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
+        if(!match.Success||!Uri.TryCreate(match.Value,UriKind.Absolute,out uri))throw new InvalidDataException("请输入 CodeFloe、Codeberg 或 GitHub 的 HTTPS 仓库或发布页地址，例如：\n"+Repo+"/");
+        string name=match.Groups[3].Value;
+        if(name.EndsWith(".git",StringComparison.OrdinalIgnoreCase))name=name.Substring(0,name.Length-4);
+        string source="https://"+uri.Host+"/"+match.Groups[2].Value+"/"+name;
+        return String.Equals(source,Repo,StringComparison.OrdinalIgnoreCase)?Repo:source;
+    }
+    internal static string ReleasesEndpoint(string source){
+        var repository=new Uri(NormalizeSource(source));
+        return (repository.Host=="github.com"?"https://api.github.com/repos":repository.GetLeftPart(UriPartial.Authority)+"/api/v1/repos")+repository.AbsolutePath+"/releases";
+    }
+    internal static string LoadSource(){
+        try{if(File.Exists(SourcePath))return NormalizeSource(File.ReadAllText(SourcePath));}catch{}
+        return Repo;
+    }
+    internal static void SaveSource(string source){
+        source=NormalizeSource(source);
+        string path=SourcePath,temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
+        Directory.CreateDirectory(Path.GetDirectoryName(path));
+        try{File.WriteAllText(temp,source,Program.UTF8);Install(temp,path);}
+        finally{if(File.Exists(temp))File.Delete(temp);}
+    }
     internal const string Asset="darner.exe";
     static string RecordPath { get { return Path.Combine(Path.GetDirectoryName(Program.ShellPath),"release-verification.txt"); } }
     static string TrustPath { get { return Path.Combine(Path.GetDirectoryName(Program.ShellPath),"manual-trust.txt"); } }
@@ -62,6 +87,7 @@ static class VictoryUpdater {
             }
             if(!b.Usable){b.Error="文件不是有效的 Windows x64 EXE";return b;}
             if(EqualHash(b.Hash,Program.DarnerHash)){b.Verified=true;b.Darner=true;b.Tag=Program.DarnerRelease;return b;}
+            if(EqualHash(b.Hash,Program.CurrentDarnerHash)){b.Verified=true;b.Darner=true;b.Tag=Program.CurrentDarnerRelease;return b;}
             if(EqualHash(b.Hash,Program.ExpectedHash)){b.Verified=true;b.Darner=false;b.Tag=Program.Release;return b;}
             try {
                 if(File.Exists(RecordPath)){
@@ -96,34 +122,39 @@ static class VictoryUpdater {
         finally{if(File.Exists(temp))File.Delete(temp);}
     }
     sealed class Client:WebClient {
-        public Client(){Headers[HttpRequestHeader.UserAgent]="VictoryControlCenter/4.1";Encoding=System.Text.Encoding.UTF8;}
+        readonly bool metadata;
+        public Client(bool metadata=false){this.metadata=metadata;Headers[HttpRequestHeader.UserAgent]="VictoryControlCenter/4.1";Encoding=System.Text.Encoding.UTF8;}
         protected override WebRequest GetWebRequest(Uri address){
             var r=base.GetWebRequest(address);r.Timeout=30000;
-            var http=r as HttpWebRequest;if(http!=null)http.ReadWriteTimeout=45000;
+            var http=r as HttpWebRequest;if(http!=null){http.ReadWriteTimeout=45000;if(metadata)http.AllowAutoRedirect=false;}
             return r;
         }
     }
     static void EnableTls(){ServicePointManager.SecurityProtocol|=SecurityProtocolType.Tls12;}
     static string Value(Dictionary<string,object> d,string k){object v;return d.TryGetValue(k,out v)&&v!=null?Convert.ToString(v,System.Globalization.CultureInfo.InvariantCulture):"";}
     static bool True(Dictionary<string,object> d,string k){object v;return d.TryGetValue(k,out v)&&v is bool&&(bool)v;}
-    internal static VictoryRelease ParseRelease(string json){
+    internal static VictoryRelease ParseRelease(string json,string source=Repo){
         var serializer=new JavaScriptSerializer{MaxJsonLength=4*1024*1024};
-        return ParseRelease(serializer.DeserializeObject(json) as Dictionary<string,object>);
+        return ParseRelease(serializer.DeserializeObject(json) as Dictionary<string,object>,NormalizeSource(source));
     }
-    static VictoryRelease ParseRelease(Dictionary<string,object> root){
+    static VictoryRelease ParseRelease(Dictionary<string,object> root,string source){
         if(root==null||True(root,"draft")||True(root,"prerelease"))throw new InvalidDataException("未返回正式发布版本。");
         string tag=Value(root,"tag_name");if(!IsTag(tag))throw new InvalidDataException("无效的发布版本号。");
-        object raw; if(!root.TryGetValue("assets",out raw)||!(raw is object[]))throw new InvalidDataException("此发布没有附件。");
+        object raw;root.TryGetValue("assets",out raw);
+        if(raw!=null&&!(raw is object[]))throw new InvalidDataException("发布附件列表格式无效。");
         Dictionary<string,object> asset=null;
-        foreach(object item in (object[])raw){
+        foreach(object item in (raw as object[]??new object[0])){
             var a=item as Dictionary<string,object>;if(a!=null&&Value(a,"name")==Asset){if(asset!=null)throw new InvalidDataException("发布附件存在歧义。");asset=a;}
         }
-        if(asset==null)throw new InvalidDataException("正式版没有 darner.exe 附件。");
-        string url=Value(asset,"browser_download_url"), expected=Repo+"/releases/download/"+Uri.EscapeDataString(tag)+"/"+Asset;
-        if(!String.Equals(url,expected,StringComparison.Ordinal))throw new InvalidDataException("附件地址不属于指定的 Codeberg 发布。");
-        long size;if(!Int64.TryParse(Value(asset,"size"),out size)||size<256||size>512L*1024*1024)throw new InvalidDataException("附件大小异常。");
-        string digest=Value(asset,"digest"), apiHash="";
-        if(digest.StartsWith("sha256:",StringComparison.OrdinalIgnoreCase)){apiHash=digest.Substring(7);if(!IsHash(apiHash))throw new InvalidDataException("附件 SHA-256 格式异常。");}
+        string tagPath=Uri.EscapeDataString(tag),url="",apiHash="";
+        long size=0;
+        if(asset!=null){
+            url=Value(asset,"browser_download_url");
+            if(!String.Equals(url,source+"/releases/download/"+tagPath+"/"+Asset,StringComparison.Ordinal))throw new InvalidDataException("附件地址不属于所选仓库的发布。");
+            if(!Int64.TryParse(Value(asset,"size"),out size)||size<256||size>512L*1024*1024)throw new InvalidDataException("附件大小异常。");
+            string digest=Value(asset,"digest");
+            if(digest.StartsWith("sha256:",StringComparison.OrdinalIgnoreCase)){apiHash=digest.Substring(7);if(!IsHash(apiHash))throw new InvalidDataException("附件 SHA-256 格式异常。");}
+        }
         string body=Value(root,"body"),bodyHash="";
         foreach(Match m in Regex.Matches(body,@"(?im)^\s*`?darner\.exe`?\s*,\s*SHA-256\s*:?[ \t]*`?([0-9a-f]{64})\b")){
             string found=m.Groups[1].Value;
@@ -132,22 +163,25 @@ static class VictoryUpdater {
         }
         string hash=IsHash(apiHash)?apiHash:bodyHash;
         if(!IsHash(hash))throw new InvalidDataException("发布未提供可验证 SHA-256，请手动从发布页下载。");
-        return new VictoryRelease{Tag=tag,Url=url,Hash=hash.ToLowerInvariant(),Size=size,Notes=body,Published=Value(root,"published_at")};
+        return new VictoryRelease{Tag=tag,Url=url,Page=source+"/releases/tag/"+tagPath,Hash=hash.ToLowerInvariant(),Size=size,Notes=body,Published=Value(root,"published_at")};
     }
-    internal static VictoryRelease Latest(){
-        EnableTls();using(var c=new Client()){c.Headers[HttpRequestHeader.Accept]="application/json";return ParseRelease(c.DownloadString(ReleasesApi+"/latest"));}
+    static string ReadReleases(string source,string suffix){
+        EnableTls();using(var c=new Client(true)){c.Headers[HttpRequestHeader.Accept]="application/json";return c.DownloadString(ReleasesEndpoint(source)+suffix);}
     }
-    internal static List<VictoryRelease> ParseHistory(string json){
+    internal static VictoryRelease Latest(string source=Repo){return ParseRelease(ReadReleases(source,"/latest"),source);}
+    internal static List<VictoryRelease> ParseHistory(string json,string source=Repo){
+        source=NormalizeSource(source);
         var js=new JavaScriptSerializer{MaxJsonLength=8*1024*1024};var rows=js.DeserializeObject(json) as object[];
         if(rows==null)throw new InvalidDataException("发布列表格式无效。");
         var list=new List<VictoryRelease>();
         foreach(object item in rows){
-            try{list.Add(ParseRelease(item as Dictionary<string,object>));}catch(InvalidDataException){}
+            try{list.Add(ParseRelease(item as Dictionary<string,object>,source));}catch(InvalidDataException){}
         }
         return list;
     }
-    internal static List<VictoryRelease> History(){
-        EnableTls();using(var c=new Client()){c.Headers[HttpRequestHeader.Accept]="application/json";return ParseHistory(c.DownloadString(ReleasesApi+"?limit=20"));}
+    internal static List<VictoryRelease> History(string source=Repo){
+        source=NormalizeSource(source);
+        return ParseHistory(ReadReleases(source,new Uri(source).Host=="github.com"?"?per_page=20":"?limit=20"),source);
     }
     internal static string RollbackPath{get{return Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"state","rollback","victory.exe");}}
     static void InstallWithRollback(string temp,string destination,string backup){
@@ -173,6 +207,7 @@ static class VictoryUpdater {
         finally{if(File.Exists(temp))File.Delete(temp);}
     }
     internal static void DownloadVerified(VictoryRelease r,string temp,Action<long,long> report=null,Func<bool> cancelled=null){
+        if(!r.CanDownload)throw new InvalidDataException("上游未提供 EXE 附件，请查看官方发布页的下载说明。");
         EnableTls();
         using(var c=new Client())using(var input=c.OpenRead(r.Url))using(var output=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
             byte[] buffer=new byte[65536];long done=0;int count,last=-1;
@@ -194,14 +229,29 @@ static class VictoryUpdater {
         else File.Move(temp,destination);
     }
     internal static bool TestReleaseParsing(){
+        const string old="https://codeberg.org/TrustNo1-Coder/Darner";
+        if(NormalizeSource("  "+Repo+"/  ")!=Repo||NormalizeSource(Repo+"/releases")!=Repo||NormalizeSource(old+"/releases/latest")!=old||
+           ReleasesEndpoint(Repo)!="https://codefloe.com/api/v1/repos/TrustNo1/Darner/releases"||
+           ReleasesEndpoint(old)!="https://codeberg.org/api/v1/repos/TrustNo1-Coder/Darner/releases"||
+           ReleasesEndpoint("https://github.com/user/Darner.git")!="https://api.github.com/repos/user/Darner/releases")return false;
+        foreach(string invalid in new[]{"http://codefloe.com/TrustNo1/Darner","https://codefloe.com.evil.example/TrustNo1/Darner","https://codefloe.com:443/TrustNo1/Darner","https://user@codefloe.com/TrustNo1/Darner","https://codefloe.com/TrustNo1/%2e%2e","https://codefloe.com/TrustNo1/Darner?x=1"}){
+            try{NormalizeSource(invalid);return false;}catch(InvalidDataException){}
+        }
         string url=Repo+"/releases/download/v-test/"+Asset;
         string hash=Program.DarnerHash,notes="`darner.exe`, SHA-256 `"+hash+"`";
         var serializer=new JavaScriptSerializer();
         string test=serializer.Serialize(new{tag_name="v-test",draft=false,prerelease=false,body=notes,assets=new[]{new{name=Asset,size=1024,browser_download_url=url}}});
         var releases=ParseHistory("[null,42,"+test.Replace("\"draft\":false","\"draft\":true")+","+test+"]");
-        if(!EqualHash(ParseRelease(test).Hash,hash)||releases.Count!=1||!EqualHash(releases[0].Hash,hash))return false;
+        if(!ParseRelease(test).CanDownload||releases.Count!=1||!EqualHash(releases[0].Hash,hash))return false;
+        string manual=serializer.Serialize(new{tag_name="v-test",draft=false,prerelease=false,body=notes,assets=new object[0]});
+        string omitted=serializer.Serialize(new{tag_name="v-test",body=notes});
+        var manualReleases=ParseHistory("["+manual+","+omitted+"]");
+        if(manualReleases.Count!=2||manualReleases.Exists(r=>r.CanDownload||r.Page!=Repo+"/releases/tag/v-test"||!EqualHash(r.Hash,hash)))return false;
+        try{DownloadVerified(manualReleases[0],null);return false;}catch(InvalidDataException){}
+        if(ParseRelease(test.Replace(Repo,old),old).Page!=old+"/releases/tag/v-test")return false;
+        try{ParseRelease(test,old);return false;}catch(InvalidDataException){}
         string conflicting=serializer.Serialize(new{tag_name="v-test",body=notes,assets=new[]{new{name=Asset,size=1024,browser_download_url=url,digest="sha256:"+Program.ExpectedHash}}});
-        foreach(string bad in new[]{conflicting,test.Replace("https://codeberg.org/","https://example.com/"),test.Replace(hash,""),test.Replace("1024","100"),test.Replace("\"prerelease\":false","\"prerelease\":true")}){
+        foreach(string bad in new[]{conflicting,test.Replace(Repo,"https://example.com/Darner"),test.Replace(hash,""),manual.Replace(hash,""),test.Replace("1024","100"),test.Replace("\"prerelease\":false","\"prerelease\":true")}){
             try{ParseRelease(bad);return false;}catch(InvalidDataException){}
         }
         return true;
@@ -210,6 +260,14 @@ static class VictoryUpdater {
         string root=Path.Combine(Path.GetTempPath(),"victory-launcher-test-"+Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         try{
+            string previousState=Program.TestState;
+            try{
+                Program.TestState=Path.Combine(root,"source-state");
+                const string moved="https://codeberg.org/TrustNo1-Coder/Darner";
+                if(LoadSource()!=Repo)return 25;
+                SaveSource(moved+"/releases/latest");if(LoadSource()!=moved)return 26;
+                SaveSource(Repo+"/");if(LoadSource()!=Repo)return 27;
+            }finally{Program.TestState=previousState;}
             var original=Inspect(Program.Exe);if(!original.Usable)return 11;
             string copy=Path.Combine(root,"manual.exe");File.Copy(Program.Exe,copy);
             using(var f=File.Open(copy,FileMode.Append))f.WriteByte(0x42);
@@ -225,9 +283,13 @@ static class VictoryUpdater {
             InstallDarner(stage,copy,canonical,prior);
             if(File.Exists(copy)||!EqualHash(HashFile(canonical),original.Hash)||!EqualHash(HashFile(prior),manual.Hash))return 24;
             if(online){
-                var r=Latest();string temp=Path.Combine(root,"download.tmp");DownloadVerified(r,temp);
+                var r=Latest(Repo+"/releases/");
+                string report=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"update-test-online.txt");
+                if(!r.CanDownload){File.WriteAllText(report,r.Tag+"：官方未上传 EXE，已验证版本和 SHA-256，跳过隔离下载。",Program.UTF8);return 0;}
+                string temp=Path.Combine(root,"download.tmp");DownloadVerified(r,temp);
                 InstallDarner(temp,canonical,canonical,prior);
                 if(!EqualHash(HashFile(canonical),r.Hash)||!Inspect(canonical).Usable||!EqualHash(HashFile(prior),original.Hash))return 16;
+                File.WriteAllText(report,r.Tag+"：隔离下载、校验及替换通过。",Program.UTF8);
             }
             return 0;
         }finally{try{Directory.Delete(root,true);}catch{}}

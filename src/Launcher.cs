@@ -9,8 +9,8 @@ using System.Security.Cryptography;
 
 [assembly: System.Reflection.AssemblyTitle("Victory Control Center")]
 [assembly: System.Reflection.AssemblyProduct("Victory Control Center")]
-[assembly: System.Reflection.AssemblyVersion("4.1.16.0")]
-[assembly: System.Reflection.AssemblyFileVersion("4.1.16.0")]
+[assembly: System.Reflection.AssemblyVersion("4.1.26.0")]
+[assembly: System.Reflection.AssemblyFileVersion("4.1.26.0")]
 
 static class Program {
     internal const string Release = "v2026.11.29.05";
@@ -18,6 +18,8 @@ static class Program {
     internal const string GameName = "game_scarlett_master.exe";
     internal const string DarnerRelease="v2026.12.01.02";
     internal const string DarnerHash="58f8193edfbf0b34f1bf1fd49dcced1666bba9c7446907de11cfe4311b703c29";
+    internal const string CurrentDarnerRelease="v2026.12.02.02";
+    internal const string CurrentDarnerHash="8997fdb3da56bde89e185d268859de2f59ba8b1c314ff3dc9c740ed719efa6d1";
     internal static readonly string LegacyExe=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"victory.exe");
     internal static readonly string DarnerExe=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"darner.exe");
     // A verified legacy build may also occupy the Darner slot after a rollback.
@@ -55,14 +57,20 @@ static class Program {
                 throw new IOException("旧数据目录是链接，无法自动迁移："+previous);
             Directory.Move(previous,home);
         }
-        VictoryCapabilities.Help(exe,"--help",false,cwd);
+        // Help will not use the implicit home for migration. Scope the conversion to the home moved above.
+        var start=VictoryCapabilities.Probe(exe,"--help",cwd);
+        start.EnvironmentVariables["DARNER_HOME"]=home;
+        string stderr;
+        VictoryCapabilities.ReadProbe(start,4000,out stderr);
         if(NeedsDarnerMigration(cwd))throw new IOException("Darner 未能完成旧设置迁移，请检查目录访问权限。");
     }
-    internal static void ConfigureLayer(ProcessStartInfo start,bool darner){
+    internal static void ConfigureLayer(ProcessStartInfo start,bool darner,string cacheDirectory=null){
         if(!darner){
             if(String.IsNullOrEmpty(LayerVariable(false,"HOME")))start.EnvironmentVariables["VICTORY_HOME"]=DataHome(false,start.WorkingDirectory);
             return;
         }
+        string cache=cacheDirectory??CacheLocation.OverrideDirectory;
+        if(cache!="")start.EnvironmentVariables["DARNER_CACHE_DIR"]=cache;
         if(!String.IsNullOrEmpty(LayerVariable(true,"CONFIG")))return;
         string legacy=Path.Combine(start.WorkingDirectory,"victory.toml");
         if(File.Exists(legacy)&&!File.Exists(Path.Combine(start.WorkingDirectory,"darner.toml")))
@@ -104,6 +112,11 @@ static class Program {
     internal static string SizeFor(string dlss) {
         switch(dlss){case "balanced":return "626"; case "performance":return "540"; case "ultraperformance":return "360"; default:return "720";}
     }
+    internal static string SeriesSRenderPixels(string dlss) {
+        string height=SizeFor(dlss);
+        string width=height=="626"?"1113":height=="540"?"960":height=="360"?"640":"1280";
+        return width+" × "+height;
+    }
     [STAThread] static int Main(string[] args) {
         if(args.Length==1&&args[0]=="--apply-vcc-update")return VccUpdater.Apply();
         if(args.Length>0&&args[0].StartsWith("--",StringComparison.Ordinal)&&args[0].Contains("-test")){
@@ -129,7 +142,7 @@ static class Program {
             if(args.Length>0 && args[0]=="--runtime-test")return RuntimeManager.Test();
             if(args.Length>0 && args[0]=="--release-list-test"){
                 var list=VictoryUpdater.History();
-                File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"release-list-test.txt"),"可验证正式发布："+list.Count+"\n"+String.Join("\n",list.ConvertAll(x=>x.Tag).ToArray()),UTF8);
+                File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"release-list-test.txt"),"可验证正式发布："+list.Count+"\n"+String.Join("\n",list.ConvertAll(x=>x.Tag+(x.CanDownload?" · 有附件":" · 手动下载")).ToArray()),UTF8);
                 return list.Count>0?0:21;
             }
             if(args.Length>0 && args[0]=="--capability-test"){

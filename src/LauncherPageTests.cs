@@ -67,10 +67,14 @@ sealed partial class LauncherWindow {
         Click("ProjectUpdates");Check(testProjectUrl==VccUpdater.ProjectUrl(true),"Header project updates link");
         double savedWidth=window.Width;window.Width=window.MinWidth;window.UpdateLayout();
         var projectButton=Find<Button>("ProjectUpdates");
+        var shareButton=Find<Button>("DomesticShare");
         var launchButton=Find<Button>("LaunchGame");
         var projectBounds=projectButton.TransformToAncestor(view).TransformBounds(new Rect(new Point(0,0),projectButton.RenderSize));
+        var shareBounds=shareButton.TransformToAncestor(view).TransformBounds(new Rect(new Point(0,0),shareButton.RenderSize));
         var launchBounds=launchButton.TransformToAncestor(view).TransformBounds(new Rect(new Point(0,0),launchButton.RenderSize));
-        Check(projectBounds.Width>=110&&projectBounds.Right<=launchBounds.Left&&launchBounds.Right<=view.ActualWidth,"Header buttons fit minimum width");
+        var pageTitle=Find<TextBlock>("PageTitle");
+        var titleBounds=pageTitle.TransformToAncestor(view).TransformBounds(new Rect(new Point(0,0),pageTitle.RenderSize));
+        Check(titleBounds.Width>=104&&projectBounds.Width>=110&&projectBounds.Right<=shareBounds.Left&&shareBounds.Right<=launchBounds.Left&&launchBounds.Right<=view.ActualWidth,"Header buttons fit minimum width");
         Snapshot(view,"page-Home-min-width.png");
         window.Width=savedWidth;window.UpdateLayout();
         results.Add("PASS HOME: seven navigation buttons, six home shortcuts, launch protection, video and project release URL; header fits minimum width.");
@@ -120,8 +124,38 @@ sealed partial class LauncherWindow {
         Check(cache.Location.Known&&cache.Shaders!=null&&cache.Pipelines!=null,"Actual isolated config/cache query");
         var untrusted=CacheLocation.Resolve(fixture,new VictoryBinary{Usable=true,Hash=new string('a',64)});
         Check(!untrusted.Known,"Untrusted cache query");
+        if(binary.Darner){
+            string oldCache=Path.Combine(root,"old test cache"),customCache=Path.Combine(root,"test cache with spaces");
+            Directory.CreateDirectory(Path.Combine(oldCache,"shaders"));Directory.CreateDirectory(Path.Combine(oldCache,"pipelines","driver"));Directory.CreateDirectory(customCache);
+            string keep=Path.Combine(oldCache,"shaders","keep.bin");File.WriteAllText(keep,"preserve");
+            File.WriteAllText(Path.Combine(oldCache,"pipelines","driver","pipeline.bin"),"pipeline");
+            File.WriteAllText(Path.Combine(oldCache,"unrelated.txt"),"leave in old location");
+            SetCacheDirectory(oldCache);
+            try{
+                bool cancelled=false;
+                try{using(var copy=CacheTransfer.Prepare(oldCache,customCache,()=>Directory.GetFileSystemEntries(customCache).Length>0,delegate{})){}}
+                catch(OperationCanceledException){cancelled=true;}
+                Check(cancelled&&Directory.GetFileSystemEntries(customCache).Length==0,"Cancel discards the temporary copy");
+                bool rejected=false;
+                using(var copy=CacheTransfer.Prepare(oldCache,customCache,()=>false,delegate{})){
+                    try{copy.Commit(delegate{throw new InvalidOperationException("fixture: settings not saved");});}catch(InvalidOperationException){rejected=true;}
+                }
+                Check(rejected&&Directory.GetFileSystemEntries(customCache).Length==0&&CacheLocation.OverrideDirectory==oldCache,"Save failure leaves the old location and rolls back staged files");
+                using(var copy=CacheTransfer.Prepare(oldCache,customCache,()=>false,delegate{}))copy.Commit(delegate{SetCacheDirectory(customCache);});
+                Check(File.ReadAllText(Path.Combine(customCache,"shaders","keep.bin"))=="preserve"&&File.ReadAllText(Path.Combine(customCache,"pipelines","driver","pipeline.bin"))=="pipeline"&&!File.Exists(Path.Combine(customCache,"unrelated.txt")),"Only shader and pipeline cache files are copied");
+                bool occupied=false;
+                try{using(var copy=CacheTransfer.Prepare(oldCache,customCache,()=>false,delegate{})){}}
+                catch(IOException){occupied=true;}
+                Check(occupied&&File.ReadAllText(Path.Combine(customCache,"shaders","keep.bin"))=="preserve","Copy never overwrites existing caches");
+                var customScan=CacheScan.Read(fixture,binary);
+                Check(RuntimeManager.SamePath(customScan.Location.Root,customCache)&&customScan.Shaders.Bytes>0,"Darner config and cache statistics use the selected location");
+                var child=VictoryCapabilities.Probe(Program.Exe,"preload --help",fixture);Program.ConfigureLayer(child,true);
+                Check(child.EnvironmentVariables["DARNER_CACHE_DIR"]==customCache,"Darner tasks inherit the selected cache location");
+            }finally{SetCacheDirectory("");}
+            Check(RuntimeManager.SamePath(CacheLocation.Resolve(fixture,binary).Root,cache.Location.Root)&&File.ReadAllText(keep)=="preserve","Reset restores the original location without touching cached files");
+        }
         Check(CacheHistory.Test(),"Cache history and size fixtures");
-        results.Add("PASS CACHE: real config lookup, cache size/history fixtures, untrusted executable guard.");
+        results.Add("PASS CACHE: real config lookup, Darner location override and reset, cache copy/rollback/cancellation, cache size/history fixtures, untrusted executable guard.");
         Click("NavDiagnostics");
         var env=EnvironmentReport.Read(fixture,binary,hardware,CapturePreferences());
         Check(env.Items.Exists(x=>x.Name=="AMD FSR 3"&&x.Status=="无需安装"&&!x.Details.Contains("缺少")),"Unused FSR diagnosis on DLSS RTX");
@@ -217,18 +251,37 @@ sealed partial class LauncherWindow {
                         window.UpdateLayout();
                         if(console.Items.Count!=2||dlss.Items.Count!=6||framegen.Items.Count!=6||!binary.Usable||window.Icon==null||((BitmapSource)window.Icon).PixelWidth!=256||Find<Image>("AppIcon").Source==null||update==null||precompile==null)throw new Exception("UI initial state");
                         console.SelectedIndex=1;dlss.SelectedIndex=4;
-                        if(res.IsEnabled||dlss.SelectedIndex!=0)throw new Exception("Series S validation");
+                        if(dlss.SelectedIndex!=0||Choice<string>(res)!="1080")throw new Exception("Series S validation");
+                        string[] sPixels={"1280 × 720","1113 × 626","960 × 540","640 × 360",null,"1280 × 720"};
+                        for(int i=0;i<sPixels.Length;i++){
+                            var item=(ComboBoxItem)dlss.Items[i];
+                            if(sPixels[i]==null)Check(!item.IsEnabled,"Series S DLAA is unavailable");
+                            else Check(item.Content.ToString().StartsWith(sPixels[i]+"（",StringComparison.Ordinal),"Series S pixels match render preset "+item.Tag);
+                        }
+                        dlss.SelectedIndex=2;var render=CapturePreferences();
+                        Check(Find<TextBlock>("HomeGraphics").Text.Contains("1080P 输出 · 960 × 540 渲染")&&render.MenuValues(true)["DARNER_MENU_S_RES"]=="540"&&render.Arguments("test.exe",true).Contains("--dlss performance"),"Series S summary, menu value and launch option agree");
                         fgType.SelectedIndex=2;framegen.SelectedIndex=5;if(framegen.SelectedIndex!=1)throw new Exception("FSR validation");
                         dlss.SelectedIndex=5;if(framegen.IsEnabled||framegen.SelectedIndex!=0)throw new Exception("DLSS off validation");
                         Defaults();var p=CapturePreferences();
+                        Check(((ComboBoxItem)dlss.Items[4]).IsEnabled&&!((ComboBoxItem)dlss.Items[2]).Content.ToString().Contains("960 × 540"),"Series X restores DLSS options");
                         if(p.ConsoleMode!="series-x"||p.Dlss!="performance"||p.FrameType!="dlss"||p.FrameCount!=2||p.Fps!="1000"||p.Preload||!p.AutoGraphics)throw new Exception("Laptop preset");
                         if(!hardwareStatus.Text.Contains("4070")||!hardwarePreset.Text.Contains("1440P"))throw new Exception("Hardware status");
                         ApplyPreset(0);p=CapturePreferences();if(p.ConsoleMode!="series-s"||p.Dlss!="performance"||p.FrameCount!=2)throw new Exception("Fast preset");
                         ApplyPreset(2);p=CapturePreferences();if(p.ConsoleMode!="series-x"||p.Dlss!="balanced"||p.FrameCount!=2)throw new Exception("Quality preset");
                         hardware.Gpu.SharedBudgetKnown=false;Defaults();if(CapturePreferences().ConsoleMode!="series-s"||!hardwarePreset.Text.Contains("1080P"))throw new Exception("Shared budget fallback");
                         hardware.Gpu.SharedBudgetKnown=true;Defaults();
-                        console.SelectedIndex=0;res.SelectedIndex=2;console.SelectedIndex=1;if(res.SelectedIndex!=3||seriesXRes!=2)throw new Exception("Series S output validation");
-                        console.SelectedIndex=0;if(res.SelectedIndex!=2||res.Items.Count!=3)throw new Exception("Series X resolution restore");
+                        console.SelectedIndex=0;res.SelectedIndex=2;console.SelectedIndex=1;
+                        Check(res.IsEnabled&&res.Items.Count==2&&Choice<string>(res)=="1080","Series S starts at 1080P and offers 1440P");
+                        Select(res,"1440");var sOutput=CapturePreferences();
+                        Check(sOutput.ConsoleMode=="series-s"&&sOutput.MenuValues(true)["DARNER_MENU_S_OUT"]=="1440"&&sOutput.Arguments("test.exe",true).Contains(" --series-s ")&&Find<TextBlock>("HomeGraphics").Text.Contains("1440P 输出"),"Series S 1440P uses the Darner picture size without switching console mode");
+                        string seriesSDlss=Choice<string>(dlss);Select(dlss,"off");
+                        Check(!res.IsEnabled&&Choice<string>(res)=="1080"&&CapturePreferences().MenuValues(true)["DARNER_MENU_S_OUT"]==""&&Find<TextBlock>("HomeGraphics").Text.Contains("1080P 输出"),"Series S falls back to 1080P without DLSS");
+                        Select(dlss,seriesSDlss);
+                        Check(res.IsEnabled&&Choice<string>(res)=="1440","Re-enabling DLSS restores the Series S output choice");
+                        string selectedDlss=Choice<string>(dlss);int selectedFrames=Choice<int>(framegen);
+                        console.SelectedIndex=0;if(!res.IsEnabled||res.SelectedIndex!=2||res.Items.Count!=3)throw new Exception("Series X resolution restore");
+                        res.SelectedIndex=1;p=CapturePreferences();string scaledArgs=p.Arguments("test.exe",binary.Darner);
+                        if(p.ConsoleMode!="series-x"||p.Resolution!="1080to1440"||p.Dlss!=selectedDlss||p.FrameCount!=selectedFrames||scaledArgs.Contains("--series-s")||!scaledArgs.Contains("--res 1080to1440")||!Find<TextBlock>("HomeGraphics").Text.Contains("1080P 场景 → 1440P"))throw new Exception("Series X scaled output arguments");
                         hardware=new HardwareProfile{Gpu=new GraphicsAdapter{Name="AMD Radeon RX 7800 XT",Vendor=0x1002,MemoryKnown=true,Dedicated=16*HardwareProfile.GB},Ram=32*HardwareProfile.GB};Defaults();
                         if(CapturePreferences().Dlss!="off"||CapturePreferences().FrameCount!=0||CapturePreferences().ConsoleMode!="series-x"||!hardwareStatus.Text.Contains("7800"))throw new Exception("AMD preset");
                         EnableExperimentalFsr();if(CapturePreferences().FrameType!="fsr4"||CapturePreferences().FrameCount!=0||!framegen.IsEnabled||dlss.IsEnabled)throw new Exception("Experimental FSR");
@@ -244,7 +297,7 @@ sealed partial class LauncherWindow {
                         logBox.Text=String.Join("\n",new string[100]);taskView.UpdateLayout();
                         Check(CheckSlimScroll(FindChild<ScrollViewer>(logBox,delegate{return true;}),"Task log").IsVisible,"Task log overflows with a slim scrollbar");
                         Snapshot(taskElement,"task-preview.png");taskView.Close();
-                        var cacheView=new CacheWindow(window,delegate{return "";},delegate{return binary;},delegate{return false;},delegate{},delegate{},true);cacheView.Show();cacheView.UpdateLayout();
+                        var cacheView=new CacheWindow(window,delegate{return "";},delegate{return binary;},delegate{return false;},delegate{},delegate{},delegate{},delegate{},true);cacheView.Show();cacheView.UpdateLayout();
                         var cacheElement=(FrameworkElement)cacheView.Content;
                         Snapshot(cacheElement,"cache-preview.png");cacheView.Close();
                         var diagnosticView=new DiagnosticWindow(window,delegate{return "";},delegate{return binary;},delegate{return HardwareProfile.Detect();},delegate{return false;},delegate(string cmd){},runtime.GameLogFolders,true,CapturePreferences);diagnosticView.Show();diagnosticView.UpdateLayout();

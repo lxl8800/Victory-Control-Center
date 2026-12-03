@@ -21,42 +21,56 @@ sealed partial class LauncherWindow {
         Find<TextBlock>("UpdateProgress").Text=message;RefreshState();
     }
     void CancelCurrentUpdate(){if(updateWorker!=null){updateWorker.CancelAsync();Find<TextBlock>(vccUpdating?"VccUpdateStatus":"UpdateProgress").Text="正在取消，等待当前网络操作返回…";}}
-    void CheckReleases(bool history){
+    void CheckReleases(bool history,string retrySource=null){
         if(updating)return;
         try{
             if(Running()){runtime.Refresh();runtime.Show();return;}
-            SavePreferences();
+            string source=retrySource??VictoryUpdater.LoadSource();
+            bool official=source==VictoryUpdater.Repo;
             var w=new BackgroundWorker{WorkerSupportsCancellation=true};
             w.DoWork+=delegate(object sender,DoWorkEventArgs e){
-                var releases=history?VictoryUpdater.History():new List<VictoryRelease>{VictoryUpdater.Latest()};
+                var releases=history?VictoryUpdater.History(source):new List<VictoryRelease>{VictoryUpdater.Latest(source)};
+                if(releases.Count==0)throw new InvalidDataException("这个仓库没有提供带 Darner SHA-256 的正式发布。");
                 if(w.CancellationPending){e.Cancel=true;return;}
                 e.Result=releases;
             };
             w.RunWorkerCompleted+=delegate(object sender,RunWorkerCompletedEventArgs e){
                 SetUpdateState(null,e.Cancelled?"查询已取消":e.Error!=null?"查询失败":"版本查询完成");
                 if(e.Cancelled)return;
-                if(e.Error!=null){Error("版本查询失败："+e.Error.Message);return;}
                 try{
+                    if(e.Error!=null){
+                        string next=ModernDialog.RetryReleaseSource(window,e.Error.Message,source);
+                        if(next!=null)CheckReleases(history,next);
+                        return;
+                    }
                     var list=(List<VictoryRelease>)e.Result;
+                    if(retrySource!=null&&source!=VictoryUpdater.LoadSource()){
+                        try{VictoryUpdater.SaveSource(source);}
+                        catch(Exception ex){ModernDialog.Show(window,"查询成功，但无法保存地址："+ex.Message,"兼容层发布源",MessageBoxButton.OK,MessageBoxImage.Warning);}
+                    }
                     var local=VictoryUpdater.Inspect(Program.Exe);
-                    foreach(var r in list)if(local.Usable&&VictoryUpdater.EqualHash(local.Hash,r.Hash)){VictoryUpdater.Remember(r);break;}
+                    if(official)foreach(var r in list)if(local.Usable&&VictoryUpdater.EqualHash(local.Hash,r.Hash)){VictoryUpdater.Remember(r);break;}
                     RefreshBinary();
-                    if(!history&&list.Count==1&&VictoryUpdater.EqualHash(binary.Hash,list[0].Hash)){
+                    if(!history&&list.Count==1&&binary.CanRun&&VictoryUpdater.EqualHash(binary.Hash,list[0].Hash)){
                         string cwd=CacheLocation.WorkingDirectory(game.Text.Trim());
-                        if(binary.Darner&&Program.NeedsDarnerMigration(cwd)){
+                        if(official&&binary.Darner&&Program.NeedsDarnerMigration(cwd)){
                             if(!PrepareLayer(cwd))return;
                             Find<TextBlock>("UpdateProgress").Text="已完成 Darner 数据迁移";
                         }
                         ModernDialog.Show(window,"当前已是最新正式版："+list[0].Tag,"版本检查");return;
                     }
                     var release=ReleasePicker.Choose(window,list,binary);
-                    if(release!=null)InstallRelease(release);
+                    if(release!=null){
+                        if(!official&&ModernDialog.Show(window,"此 Darner 版本来自你手动指定的仓库：\n"+source+"\n\n安装后程序可能会运行该 EXE 来迁移设置。确认信任此来源并继续？","确认兼容层来源",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
+                        InstallRelease(release);
+                    }
                 }catch(Exception ex){Error(ex.Message);}
             };
-            SetUpdateState(w,"正在读取 Codeberg 上的 Darner 正式发布…");w.RunWorkerAsync();
+            SetUpdateState(w,"正在查询 Darner 正式发布："+source);w.RunWorkerAsync();
         }catch(Exception e){SetUpdateState(null,"查询失败");Error(e.Message);}
     }
     void InstallRelease(VictoryRelease release){
+        if(!release.CanDownload){Error("此版本仅提供手动下载，请查看 Darner 官方发布页。");return;}
         if(updating||Running()){runtime.Refresh();runtime.Show();return;}
         string destination=Program.Exe;
         string current=VictoryUpdater.Inspect(destination).Hash;
@@ -113,7 +127,7 @@ sealed partial class LauncherWindow {
         }catch(Exception e){Error(e.Message);}
     }
     void WriteExportedSettings(string path){
-        var p=CapturePreferences();p.Validate();File.WriteAllText(path,new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(p),Program.UTF8);
+        var p=CapturePreferences();p.CacheDirectory="";p.Validate();File.WriteAllText(path,new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(p),Program.UTF8);
     }
     void ApplyImportedSettings(LauncherPreferences p){
         p.Validate();var previous=CapturePreferences();

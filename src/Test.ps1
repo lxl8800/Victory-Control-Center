@@ -39,11 +39,14 @@ try{
         $p=Start-Process -FilePath $exe -ArgumentList $arg -PassThru
         if(!$p.WaitForExit($(if($arg -eq "--update-test-online"){90000}else{45000}))){Stop-Process -Id $p.Id -ErrorAction SilentlyContinue;throw "Timeout $arg"}
         Write-Host "$arg EXIT=$($p.ExitCode)"
-        if($arg -eq '--ui-test' -and (Test-Path (Join-Path $work 'ui-test.txt'))){Get-Content -LiteralPath (Join-Path $work 'ui-test.txt') -Encoding UTF8}
+        if($p.ExitCode -ne 0 -or $arg -in @('--ui-test','--release-list-test','--update-test-online')){
+            $report=Join-Path $work ($arg.Substring(2)+'.txt')
+            if(Test-Path -LiteralPath $report){Get-Content -LiteralPath $report -Encoding UTF8}
+        }
         if($p.ExitCode -ne 0){
-            if($arg -ne '--ui-test'){
-                $log=Join-Path $work ($arg.Substring(2)+'.txt')
-                if(Test-Path -LiteralPath $log){Get-Content -LiteralPath $log -Encoding UTF8}
+            if($p.ExitCode -eq 5 -and $arg -ne '--ui-test'){
+                $diagnostic=Join-Path $work 'ui-test.txt'
+                if(Test-Path -LiteralPath $diagnostic){Get-Content -LiteralPath $diagnostic -Encoding UTF8}
             }
             throw "Test failed: $arg"
         }

@@ -14,8 +14,11 @@ static class ModernDialog {
     }
     sealed class Dialog:Window {
         internal MessageBoxResult Result;
-        internal Button Accept,Reject;
-        internal Dialog(Window owner,string message,string title,MessageBoxButton buttons,MessageBoxImage image){
+        internal Button Accept,Reject,Alternative;
+        internal TextBox Input;
+        internal TextBlock Validation;
+        internal string InputValue;
+        internal Dialog(Window owner,string message,string title,MessageBoxButton buttons,MessageBoxImage image,string repository=null){
             if(Application.Current==null)Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)]=LauncherResources.ScrollBarStyle;
             bool ask=buttons==MessageBoxButton.YesNo||buttons==MessageBoxButton.YesNoCancel||buttons==MessageBoxButton.OKCancel;
             Result=buttons==MessageBoxButton.YesNo?MessageBoxResult.No:ask?MessageBoxResult.Cancel:MessageBoxResult.OK;
@@ -38,16 +41,29 @@ static class ModernDialog {
             var close=Make("×",false);close.MinWidth=32;close.Padding=new Thickness(7,2,7,2);close.FontSize=20;close.Background=Brushes.Transparent;close.BorderBrush=Brushes.Transparent;close.Click+=delegate{Close();};Grid.SetColumn(close,2);top.Children.Add(close);
             top.MouseLeftButtonDown+=delegate(object s,MouseButtonEventArgs e){if(e.ChangedButton==MouseButton.Left&&!(e.OriginalSource is Button)){try{DragMove();}catch{}}};
             var body=new TextBlock{Text=message,FontSize=13,Foreground=UiStyle.Brush("#D7DEE6"),TextWrapping=TextWrapping.Wrap,LineHeight=22,Margin=new Thickness(0,0,8,0)};
-            var scroll=new ScrollViewer{Content=body,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,MaxHeight=Math.Max(100,Math.Min(380,SystemParameters.WorkArea.Height-220))};Grid.SetRow(scroll,1);root.Children.Add(scroll);
+            var scroll=new ScrollViewer{Content=body,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,MaxHeight=Math.Max(100,Math.Min(380,SystemParameters.WorkArea.Height-220))};
+            if(repository==null){Grid.SetRow(scroll,1);root.Children.Add(scroll);}
+            else{
+                var content=new StackPanel();Grid.SetRow(content,1);root.Children.Add(content);content.Children.Add(scroll);
+                scroll.MaxHeight=Math.Max(85,Math.Min(240,SystemParameters.WorkArea.Height-365));
+                var label=new Label{Content="Darner 仓库地址",Padding=new Thickness(0),Margin=new Thickness(0,12,0,6),Foreground=UiStyle.Brush("#D7DEE6")};content.Children.Add(label);
+                Input=new TextBox{Text=repository,MinHeight=34,Padding=new Thickness(8,4,8,4),VerticalContentAlignment=VerticalAlignment.Center,Background=UiStyle.Brush("#121519"),Foreground=UiStyle.Brush("#ECEEF2"),BorderBrush=UiStyle.Brush("#414955"),CaretBrush=UiStyle.Brush("#ECEEF2")};label.Target=Input;content.Children.Add(Input);
+                Validation=new TextBlock{TextWrapping=TextWrapping.Wrap,Foreground=UiStyle.Brush("#F29C85"),Visibility=Visibility.Collapsed,Margin=new Thickness(0,6,0,0)};content.Children.Add(Validation);
+                Input.TextChanged+=delegate{Validation.Visibility=Visibility.Collapsed;};
+            }
             var footer=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,22,0,0)};Grid.SetRow(footer,2);root.Children.Add(footer);
             if(ask){
-                Reject=Make(buttons==MessageBoxButton.YesNo?"取消":"取消",false);Reject.Margin=new Thickness(0,0,9,0);
+                Reject=Make("取消",false);Reject.Margin=new Thickness(0,0,9,0);
                 Reject.Click+=delegate{Result=buttons==MessageBoxButton.YesNo?MessageBoxResult.No:MessageBoxResult.Cancel;Close();};footer.Children.Add(Reject);
-                if(buttons==MessageBoxButton.YesNoCancel){var no=Make("否",false);no.Margin=new Thickness(0,0,9,0);no.Click+=delegate{Result=MessageBoxResult.No;Close();};footer.Children.Add(no);}
+                if(buttons==MessageBoxButton.YesNoCancel){Alternative=Make("否",false);Alternative.Margin=new Thickness(0,0,9,0);Alternative.Click+=delegate{Result=MessageBoxResult.No;Close();};footer.Children.Add(Alternative);}
             }
-            Accept=Make(ask?"确认":"确定",true);Accept.Click+=delegate{Result=buttons==MessageBoxButton.YesNo||buttons==MessageBoxButton.YesNoCancel?MessageBoxResult.Yes:MessageBoxResult.OK;Close();};footer.Children.Add(Accept);
+            Accept=Make(Input!=null?"重新查询":ask?"确认":"确定",true);Accept.Click+=delegate{
+                if(Input!=null)try{InputValue=VictoryUpdater.NormalizeSource(Input.Text);}catch(System.IO.InvalidDataException ex){Validation.Text=ex.Message;Validation.Visibility=Visibility.Visible;Input.Focus();return;}
+                Result=buttons==MessageBoxButton.YesNo||buttons==MessageBoxButton.YesNoCancel?MessageBoxResult.Yes:MessageBoxResult.OK;Close();
+            };footer.Children.Add(Accept);
             PreviewKeyDown+=delegate(object s,KeyEventArgs e){if(e.Key==Key.Escape){e.Handled=true;Close();}};
-            Loaded+=delegate{(Reject??Accept).Focus();};
+            if(Input!=null)Accept.IsDefault=true;
+            Loaded+=delegate{if(Input!=null){Input.Focus();Input.SelectAll();}else (Reject??Accept).Focus();};
         }
         Button Make(string label,bool primary){
             return new Button{Content=label,Style=ButtonStyle(),Foreground=UiStyle.Brush(primary?"#16210D":"#E9EDF2"),Background=UiStyle.Brush(primary?"#A8E05F":"#252A32"),BorderBrush=UiStyle.Brush(primary?"#A8E05F":"#414955"),FontWeight=primary?FontWeights.SemiBold:FontWeights.Normal};
@@ -64,6 +80,15 @@ static class ModernDialog {
         }
     }
     internal static MessageBoxResult Show(string message,string title="Victory Control Center"){return Show(null,message,title);}
+    internal static MessageBoxResult ChooseCacheCopy(Window owner,string message){
+        var d=new Dialog(owner,message,"修改缓存位置",MessageBoxButton.YesNoCancel,MessageBoxImage.Information);
+        d.Accept.Content="复制旧缓存";d.Alternative.Content="只切换位置";
+        d.ShowDialog();return d.Result;
+    }
+    internal static string RetryReleaseSource(Window owner,string failure,string attempted){
+        var d=new Dialog(owner,"版本查询失败："+failure+"\n\n可以粘贴可信的 Darner 仓库主页，重新查询正式发布。通过验证的地址会保存为下次查询地址。","查询兼容层版本",MessageBoxButton.OKCancel,MessageBoxImage.Warning,attempted);
+        d.ShowDialog();return d.InputValue;
+    }
     internal static bool Test(Window owner,string preview){
         var dialog=new Dialog(owner,"将调用上游全量着色器预编译，不会进入游戏。\n\n编译日志与实际进度将显示在任务窗口中。是否开始？","预编译着色器",MessageBoxButton.YesNo,MessageBoxImage.Information);
         dialog.Loaded+=delegate{
@@ -78,6 +103,14 @@ static class ModernDialog {
         dialog.ShowDialog();if(dialog.Result!=MessageBoxResult.No)return false;
         var confirm=new Dialog(owner,"测试确认按钮","测试",MessageBoxButton.YesNo,MessageBoxImage.Information);
         confirm.Loaded+=delegate{confirm.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(delegate{confirm.Accept.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));}));};
-        confirm.ShowDialog();return confirm.Result==MessageBoxResult.Yes;
+        confirm.ShowDialog();if(confirm.Result!=MessageBoxResult.Yes)return false;
+        bool invalidShown=false;
+        var retry=new Dialog(owner,"版本查询失败：404","查询兼容层版本",MessageBoxButton.OKCancel,MessageBoxImage.Warning,"https://codeberg.org/TrustNo1-Coder/Darner");
+        retry.Loaded+=delegate{retry.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(delegate{
+            retry.Input.Text="file:///C:/darner.exe";retry.Accept.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            invalidShown=retry.IsVisible&&retry.Validation.Visibility==Visibility.Visible&&retry.InputValue==null;
+            if(retry.IsVisible){retry.Input.Text="  "+VictoryUpdater.Repo+"/  ";retry.Accept.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));}
+        }));};
+        retry.ShowDialog();return invalidShown&&retry.InputValue==VictoryUpdater.Repo;
     }
 }

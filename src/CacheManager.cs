@@ -12,22 +12,44 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Interop;
 using System.Runtime.InteropServices;
+using Forms = System.Windows.Forms;
 
 sealed class CacheLocation {
+    internal static string OverrideDirectory="";
     internal string Root="", Cwd="", Error="";
     internal bool Known {get{return !String.IsNullOrWhiteSpace(Root);}}
     internal static string WorkingDirectory(string game){
         try{if(!String.IsNullOrWhiteSpace(game)&&Directory.Exists(game))return Path.GetFullPath(game);}catch{}
         return AppDomain.CurrentDomain.BaseDirectory;
     }
-    internal static string Parse(string output,string cwd){
-        var m=Regex.Match(output??"",@"(?m)^\s*cache_dir\s*:\s*([^\r\n]+)");
-        if(!m.Success)throw new InvalidDataException("上游未返回 cache_dir。");
+    internal static string Parse(string output,string cwd,string key="cache_dir"){
+        var m=Regex.Match(output??"",@"(?m)^\s*"+key+@"\s*:\s*([^\r\n]+)");
+        if(!m.Success)throw new InvalidDataException("上游未返回 "+key+"。");
         string path=m.Groups[1].Value.Trim();
-        if(String.IsNullOrWhiteSpace(path))throw new InvalidDataException("缓存路径为空。");
+        if(String.IsNullOrWhiteSpace(path))throw new InvalidDataException(key+" 路径为空。");
         return Path.GetFullPath(Path.IsPathRooted(path)?path:Path.Combine(cwd,path));
     }
-    internal static CacheLocation Resolve(string cwd,VictoryBinary binary,bool forTask=false){
+    internal static string NormalizeOverride(string path){
+        if(path=="")return "";
+        if(path==null||!Regex.IsMatch(path,@"\A[A-Za-z]:[\\/]")||path.IndexOfAny(new[]{'\0','\r','\n','"'})>=0)
+            throw new InvalidDataException("请选择本地磁盘上的完整缓存目录。");
+        string full=Path.GetFullPath(path);
+        if(RuntimeManager.SamePath(full,Path.GetPathRoot(full)))throw new InvalidDataException("请使用专门的缓存文件夹，不能选择磁盘根目录。");
+        return full.TrimEnd('\\','/');
+    }
+    internal static bool ContainsPath(string root,string path){
+        string prefix=Path.GetFullPath(root).TrimEnd('\\')+"\\";
+        string target=Path.GetFullPath(path).TrimEnd('\\')+"\\";
+        return target.StartsWith(prefix,StringComparison.OrdinalIgnoreCase);
+    }
+    internal static bool PathsOverlap(string first,string second){return ContainsPath(first,second)||ContainsPath(second,first);}
+    internal static void CheckWritable(string path,string cwd){
+        foreach(string protectedPath in new[]{cwd,AppDomain.CurrentDomain.BaseDirectory,Program.Home(true,cwd)})
+            if(ContainsPath(path,protectedPath))throw new InvalidDataException("请选择独立的缓存文件夹，不能使用游戏、启动器或 Darner 数据的根目录或其上级目录。");
+        if(!Directory.Exists(path))throw new DirectoryNotFoundException("缓存文件夹不存在："+path);
+        using(new FileStream(Path.Combine(path,".vcc-"+Guid.NewGuid().ToString("N")+".tmp"),FileMode.CreateNew,FileAccess.Write,FileShare.None,1,FileOptions.DeleteOnClose)){}
+    }
+    internal static CacheLocation Resolve(string cwd,VictoryBinary binary,bool forTask=false,string proposedDirectory=null){
         var location=new CacheLocation{Cwd=cwd};
         if(binary==null||!binary.CanRun){
             location.Error="请先安装或确认可信的兼容层，才能读取实际缓存配置。";return location;
@@ -38,12 +60,20 @@ sealed class CacheLocation {
             if(!current.CanRun||!current.Matches(binary))throw new InvalidOperationException("兼容层文件已变化，请刷新。");
             var start=VictoryCapabilities.Probe(exe,"config",cwd);
             string probe=VictoryCapabilities.IsolateDarnerHome(start);
-            Program.ConfigureLayer(start,current.Darner);
+            string selected=proposedDirectory??OverrideDirectory;
+            Program.ConfigureLayer(start,current.Darner,selected);
             string stderr;
-            location.Root=Parse(VictoryCapabilities.ReadProbe(start,6000,out stderr),cwd);
+            string output=VictoryCapabilities.ReadProbe(start,6000,out stderr);
+            location.Root=Parse(output,cwd);
             if(RuntimeManager.SamePath(location.Root,Path.Combine(probe,"cache")))
                 location.Root=Path.Combine(forTask?Program.Home(true,cwd):Program.DataHome(true,cwd),"cache");
-        }catch(Exception e){location.Error=e.Message;}
+            if(current.Darner&&selected!=""){
+                if(!RuntimeManager.SamePath(location.Root,selected))throw new InvalidDataException("当前 Darner 未采用指定的缓存目录。");
+                string data=Parse(output,cwd,"data_dir");
+                if(RuntimeManager.SamePath(data,Path.Combine(probe,"data")))data=Path.Combine(Program.Home(true,cwd),"data");
+                if(PathsOverlap(data,selected))throw new InvalidDataException("缓存目录不能和 Darner 的存档目录重叠。");
+            }
+        }catch(Exception e){location.Root="";location.Error=e.Message;}
         return location;
     }
     internal static bool TestDarnerProbe(VictoryBinary binary){
@@ -235,10 +265,13 @@ sealed class CacheWindow:Window {
     readonly Func<VictoryBinary> binary;
     readonly Func<bool> blocked;
     readonly Action clear,preload;
+    readonly Action<string> validateLocation,changeLocation;
     readonly TextBlock path,version,shader,pipeline,total,history,notice;
-    readonly Button refresh,rootBtn,shaderBtn,pipelineBtn,clearBtn,preBtn;
+    readonly Button refresh,rootBtn,shaderBtn,pipelineBtn,clearBtn,preBtn,changeBtn,resetBtn,cancelCopyBtn;
     CacheScan scan;
+    BackgroundWorker copyWorker;
     bool loading,closed;
+    internal bool Copying {get{return copyWorker!=null;}}
     Border Card(StackPanel host){return UiStyle.Card(host,14);}
     Button Btn(string title,Action action){return UiStyle.Button(this,parent,title,action,"缓存管理",33,11,6);}
     void Open(string child){
@@ -247,8 +280,8 @@ sealed class CacheWindow:Window {
         if(!Directory.Exists(p)){ModernDialog.Show(this,"目录尚未创建："+p,"缓存管理");return;}
         Process.Start("explorer.exe",Program.Quote(p));
     }
-    internal CacheWindow(Window owner,Func<string> getGame,Func<VictoryBinary> getBinary,Func<bool> isBlocked,Action onClear,Action onPreload,bool test=false){
-        parent=owner;Owner=owner;game=getGame;binary=getBinary;blocked=isBlocked;clear=onClear;preload=onPreload;
+    internal CacheWindow(Window owner,Func<string> getGame,Func<VictoryBinary> getBinary,Func<bool> isBlocked,Action onClear,Action onPreload,Action<string> onValidateLocation,Action<string> onChangeLocation,bool test=false){
+        parent=owner;Owner=owner;game=getGame;binary=getBinary;blocked=isBlocked;clear=onClear;preload=onPreload;validateLocation=onValidateLocation;changeLocation=onChangeLocation;
         Title="Victory Control Center · 着色器缓存管理";Icon=owner.Icon;Width=760;Height=Math.Min(775,SystemParameters.WorkArea.Height-20);MinWidth=560;MinHeight=470;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;Background=UiStyle.Brush("#101216");Foreground=UiStyle.Brush("#ECEEF2");FontFamily=new FontFamily("Microsoft YaHei UI");
         UiStyle.DarkCaption(this);
@@ -263,6 +296,9 @@ sealed class CacheWindow:Window {
         version=UiStyle.Text("",11,"#A0A7B2");loc.Children.Add(version);
         var open=new WrapPanel{Margin=new Thickness(0,10,0,0)};loc.Children.Add(open);
         refresh=Btn("刷新统计",delegate{Load();});open.Children.Add(refresh);
+        changeBtn=Btn("修改缓存位置…",ChooseLocation);open.Children.Add(changeBtn);
+        resetBtn=Btn("恢复默认位置",delegate{ChangeLocation("");});open.Children.Add(resetBtn);
+        cancelCopyBtn=Btn("取消复制",delegate{if(copyWorker!=null){copyWorker.CancelAsync();notice.Text="正在取消复制…";SetButtons();}});open.Children.Add(cancelCopyBtn);
         rootBtn=Btn("打开缓存目录",delegate{Open("");});open.Children.Add(rootBtn);
         shaderBtn=Btn("着色器目录",delegate{Open("shaders");});open.Children.Add(shaderBtn);
         pipelineBtn=Btn("管线目录",delegate{Open("pipelines");});open.Children.Add(pipelineBtn);
@@ -281,18 +317,86 @@ sealed class CacheWindow:Window {
         preBtn=Btn("预编译 / 补齐缓存",delegate{if(blocked()){ModernDialog.Show(this,"请先结束当前运行任务。");return;}Close();preload();});actions.Children.Add(preBtn);
         clearBtn=Btn("清理全部着色器缓存…",delegate{if(blocked()){ModernDialog.Show(this,"请先结束当前运行任务。");return;}Close();clear();});actions.Children.Add(clearBtn);
         actions.Children.Add(Btn("关闭",delegate{Close();}));
+        Closing+=delegate(object sender,CancelEventArgs e){if(copyWorker!=null)e.Cancel=true;};
         Closed+=delegate{closed=true;};Loaded+=delegate{if(test)Display(CacheScan.Read(game(),binary()),game());else Load();};
         SetButtons();
     }
+    void ChooseLocation(){
+        if(blocked())throw new InvalidOperationException("请先结束当前运行任务。");
+        using(var folder=new Forms.FolderBrowserDialog{Description="选择 Darner 专用的缓存文件夹",ShowNewFolderButton=true}){
+            string current=CacheLocation.OverrideDirectory;
+            if(!Directory.Exists(current)&&scan!=null)current=scan.Location.Root;
+            if(Directory.Exists(current))folder.SelectedPath=current;
+            if(folder.ShowDialog()==Forms.DialogResult.OK)ChangeLocation(folder.SelectedPath);
+        }
+    }
+    void ChangeLocation(string directory){
+        if(blocked())throw new InvalidOperationException("请先结束当前运行任务。");
+        string next=CacheLocation.NormalizeOverride(directory);
+        if(String.Equals(next,CacheLocation.OverrideDirectory,StringComparison.OrdinalIgnoreCase))return;
+        string old=scan!=null&&scan.Location.Known?scan.Location.Root:"";
+        bool hasCache=old!=""&&(scan.Shaders.Files+scan.Pipelines.Files>0||scan.Shaders.Skipped+scan.Pipelines.Skipped>0);
+        string detail=next==""?"恢复跟随 Darner 的默认缓存配置？":"将 Darner 缓存位置改为：\n"+next;
+        if(next!=""&&hasCache&&!RuntimeManager.SamePath(old,next)){
+            bool overlaps=CacheLocation.PathsOverlap(old,next);
+            bool hasTargetCache=CacheTransfer.HasTargetCache(next);
+            if(!overlaps&&!hasTargetCache){
+                string size=CacheSize.Format(scan.Shaders.Bytes+scan.Pipelines.Bytes);
+                var choice=ModernDialog.ChooseCacheCopy(this,detail+"\n\n是否复制旧位置的着色器和管线缓存？已统计 "+size+"。原文件会保留。只切换时，空目录需要重新编译。\n\n旧位置：\n"+old);
+                if(choice==MessageBoxResult.Yes){BeginCopy(old,next);return;}
+                if(choice==MessageBoxResult.No)ApplyLocation(next);
+                return;
+            }
+            detail+=overlaps?"\n\n新旧位置相互包含，只能切换位置。":"\n\n新位置已有着色器或管线目录，只切换位置并保留这些文件。";
+        }
+        if(next!="")detail+="\n\n新目录如果没有缓存，下次使用时会重新编译。";
+        if(ModernDialog.Show(this,detail+"\n现有缓存会留在原目录。","修改缓存位置",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
+        ApplyLocation(next);
+    }
+    void ApplyLocation(string directory){changeLocation(directory);Load();}
+    void BeginCopy(string source,string target){
+        validateLocation(target);
+        var actual=CacheLocation.Resolve(CacheLocation.WorkingDirectory(game()),binary());
+        if(!actual.Known||!RuntimeManager.SamePath(actual.Root,source))throw new IOException("旧缓存位置已变化，请刷新统计后重试。");
+        var worker=new BackgroundWorker{WorkerSupportsCancellation=true,WorkerReportsProgress=true};
+        copyWorker=worker;notice.Text="正在复制旧缓存…";SetButtons();
+        worker.DoWork+=delegate(object sender,DoWorkEventArgs e){
+            try{e.Result=CacheTransfer.Prepare(source,target,delegate{return worker.CancellationPending;},bytes=>worker.ReportProgress(0,bytes));}
+            catch(OperationCanceledException){e.Cancel=true;}
+        };
+        worker.ProgressChanged+=delegate(object sender,ProgressChangedEventArgs e){
+            if(copyWorker==worker&&!worker.CancellationPending)notice.Text="正在复制旧缓存 · 已复制 "+CacheSize.Format((long)e.UserState);
+        };
+        worker.RunWorkerCompleted+=delegate(object sender,RunWorkerCompletedEventArgs e){
+            string result="已取消复制，仍使用旧位置。";
+            bool switched=false;
+            try{
+                if(e.Error!=null)throw e.Error;
+                if(!e.Cancelled){
+                    using(var copy=(CacheTransfer)e.Result){
+                        if(!worker.CancellationPending){copy.Commit(delegate{changeLocation(target);});switched=true;result="已复制 "+CacheSize.Format(copy.Bytes)+" 缓存并切换位置。";}
+                    }
+                }
+            }catch(Exception ex){result=(switched?"已切换位置，但临时目录未清理：":"复制失败，仍使用旧位置：")+ex.Message;}
+            finally{copyWorker=null;notice.Text=result;Load();}
+        };
+        worker.RunWorkerAsync();
+    }
     void SetButtons(){
         bool known=scan!=null&&scan.Location.Known;
-        refresh.IsEnabled=!loading;rootBtn.IsEnabled=known&&!loading&&Directory.Exists(scan.Location.Root);
-        shaderBtn.IsEnabled=known&&!loading&&Directory.Exists(Path.Combine(scan.Location.Root,"shaders"));
-        pipelineBtn.IsEnabled=known&&!loading&&Directory.Exists(Path.Combine(scan.Location.Root,"pipelines"));
-        clearBtn.IsEnabled=known&&!loading&&!blocked();preBtn.IsEnabled=!loading&&!blocked()&&Directory.Exists(game());
+        bool ready=!loading&&copyWorker==null;
+        bool idle=ready&&!blocked();var b=binary();
+        changeBtn.IsEnabled=idle&&b!=null&&b.Darner&&b.CanRun;
+        resetBtn.IsEnabled=idle&&CacheLocation.OverrideDirectory!="";
+        cancelCopyBtn.Visibility=copyWorker!=null?Visibility.Visible:Visibility.Collapsed;
+        cancelCopyBtn.IsEnabled=copyWorker!=null&&!copyWorker.CancellationPending;
+        refresh.IsEnabled=ready;rootBtn.IsEnabled=known&&ready&&Directory.Exists(scan.Location.Root);
+        shaderBtn.IsEnabled=known&&ready&&Directory.Exists(Path.Combine(scan.Location.Root,"shaders"));
+        pipelineBtn.IsEnabled=known&&ready&&Directory.Exists(Path.Combine(scan.Location.Root,"pipelines"));
+        clearBtn.IsEnabled=known&&idle;preBtn.IsEnabled=idle&&Directory.Exists(game());
     }
     internal void Load(){
-        if(loading)return;loading=true;SetButtons();path.Text="正在读取实际路径并统计文件…";
+        if(loading||copyWorker!=null)return;loading=true;SetButtons();path.Text="正在读取实际路径并统计文件…";
         shader.Text="着色器：统计中";pipeline.Text="管线：统计中";total.Text="合计：统计中";
         string selected=game();var b=binary();
         var w=new BackgroundWorker();
@@ -308,6 +412,8 @@ sealed class CacheWindow:Window {
             scan=value;var loc=scan.Location;
             path.Text=loc.Known?loc.Root:"无法确认实际缓存目录："+loc.Error;
             version.Text="当前兼容层："+scan.Version+"\n查询工作目录："+loc.Cwd+(Directory.Exists(selected)?"":"（未选择有效游戏目录，当前仅为启动器目录的配置）");
+            var b=binary();
+            version.Text+="\n缓存位置设置："+(b==null||!b.Darner?"修改位置需要 Darner":CacheLocation.OverrideDirectory==""?"跟随 Darner 配置":"由 VCC 指定");
             history.Text=scan.History;
             if(loc.Known){shader.Text="着色器  shaders   "+scan.Shaders.Display;pipeline.Text="管线  pipelines   "+scan.Pipelines.Display;
                 total.Text="合计 "+(scan.Shaders.Skipped+scan.Pipelines.Skipped>0?"至少 ":"")+CacheSize.Format(scan.Shaders.Bytes+scan.Pipelines.Bytes)+(String.IsNullOrEmpty(scan.Free)?"":"   ·   磁盘可用 "+scan.Free);

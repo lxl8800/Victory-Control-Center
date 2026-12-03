@@ -13,6 +13,8 @@ using System.Windows.Threading;
 using Forms = System.Windows.Forms;
 
 sealed partial class LauncherWindow {
+    static readonly string[] DlssLabels={"质量 Quality（更清晰）","平衡 Balanced（画质与帧率折中）","性能 Performance（更省）","超级性能 Ultra Performance（最省）","DLAA（原生抗锯齿）","关闭 Off（不用 DLSS）"};
+    static readonly string[] SeriesSDlssLabels={"质量","均衡","性能","超级性能","","游戏原生 · DLSS 关闭"};
     readonly Window window;
     readonly TextBox game;
     readonly TextBlock status,hint,badge,placeholder,versionLabel;
@@ -22,6 +24,7 @@ sealed partial class LauncherWindow {
     readonly bool testMode;
     bool busy=true,updating=false;
     int seriesXRes=0;
+    string seriesSOutput="1080";
     VictoryBinary binary=new VictoryBinary();
     DispatcherTimer saveTimer;
     RuntimeManager runtime;
@@ -31,6 +34,7 @@ sealed partial class LauncherWindow {
     VictoryCapabilities capabilities=new VictoryCapabilities();
     BackgroundWorker updateWorker;
     string cacheNotice="缓存管理 · 更新不会主动清理缓存";
+    CacheWindow cacheWindow;
     T Find<T>(string n) where T:FrameworkElement{
         var c=window.FindName(n) as T;
         if(c==null)throw new InvalidOperationException("Missing XAML element: "+n);
@@ -55,8 +59,7 @@ sealed partial class LauncherWindow {
         framegen.ToolTip="高倍数需要硬件和兼容层支持。开启后若出现闪黑、卡顿或操作延迟，可先关闭插帧对照。";
         fps.ToolTip="帧率波动明显时，可以试一个游戏能持续达到的上限。";
         Fill(console,GraphicsOptions.ConsoleModes,"Series X · 画质优先","Series S · 负载较低");
-        Fill(res,GraphicsOptions.Resolutions,"1440P · 原生输出","1080P 场景 → 1440P（较省）","4K · 更清晰、负载更高");
-        Fill(dlss,GraphicsOptions.DlssModes,"质量 Quality（更清晰）","平衡 Balanced（画质与帧率折中）","性能 Performance（更省）","超级性能 Ultra Performance（最省）","DLAA（原生抗锯齿）","关闭 Off（不用 DLSS）");
+        Fill(dlss,GraphicsOptions.DlssModes,DlssLabels);
         Fill(fgType,GraphicsOptions.FrameTypes,"自动 Auto","NVIDIA DLSS 插帧","FSR 3 插帧（需 DLSS）","PC FSR / FSR 4（实验）");
         Fill(framegen,GraphicsOptions.FrameCounts,"关闭（便于排查卡顿或闪黑）","2X（可先试）","3X","4X","5X","6X");
         Fill(fps,GraphicsOptions.FrameLimits,"无上限","30 FPS","60 FPS","120 FPS");
@@ -82,6 +85,7 @@ sealed partial class LauncherWindow {
             string recovery="";var saved=testMode?null:LauncherPreferences.LoadRecover(LauncherPreferences.PathName,out recovery);
             if(recovery!="")ModernDialog.Show(window,recovery,"配置恢复");
             if(saved!=null){
+                CacheLocation.OverrideDirectory=saved.CacheDirectory;
                 ApplyPreferences(saved);
                 if(saved.AutoGraphics)Defaults();
             }
@@ -97,7 +101,7 @@ sealed partial class LauncherWindow {
         }catch(Exception e){if(!testMode){preferencesLocked=true;Error("配置无法安全读取或保留，已暂停自动写入。请先检查原配置文件。\n"+e.Message);}}
         saveTimer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(350)};
         saveTimer.Tick+=delegate{saveTimer.Stop();SavePreferencesQuietly();};
-        foreach(ComboBox c in new[]{console,res,dlss,fgType,framegen,fps})c.SelectionChanged+=delegate{if(!busy){autoGraphics=false;UpdateOptions();QueueSave();}};
+        foreach(ComboBox c in new[]{console,res,dlss,fgType,framegen,fps})c.SelectionChanged+=OnGraphicsSelection;
         game.TextChanged+=delegate{RefreshCacheNotice();RefreshState();RefreshGraphicsComponents();QueueSave();};
         preload.Checked+=delegate{QueueSave();};preload.Unchecked+=delegate{QueueSave();};
         mnk.Checked+=delegate{QueueSave();};mnk.Unchecked+=delegate{QueueSave();};
@@ -123,36 +127,58 @@ sealed partial class LauncherWindow {
     void LoadLegacyMenu(string menu,string prefix){
         var d=Program.ReadSettings(menu);
         Select(console,Get(d,prefix+"MENU_CONSOLE","series-s"));
-        Select(res,Get(d,prefix+"MENU_RES","1440"));
+        seriesXRes=Math.Max(0,Array.IndexOf(GraphicsOptions.Resolutions,Get(d,prefix+"MENU_RES","1440")));
+        seriesSOutput=Get(d,prefix+"MENU_S_OUT","")=="1440"?"1440":"1080";
         Select(dlss,Get(d,prefix+"MENU_DLSS","balanced"));
         Select(fgType,Get(d,prefix+"MENU_FG_TYPE","dlss"));
         int f;if(Int32.TryParse(Get(d,prefix+"MENU_FRAMEGEN","2"),out f))Select(framegen,f==1?2:f);
         Select(fps,Get(d,prefix+"MENU_FPS","1000"));mnk.IsChecked=Get(d,prefix+"MNK","0")=="1";
     }
+    void OnGraphicsSelection(object sender,SelectionChangedEventArgs e){
+        if(busy)return;
+        if(sender==res){
+            if(Choice<string>(console)=="series-s")seriesSOutput=Choice<string>(res);
+            else seriesXRes=res.SelectedIndex;
+        }
+        autoGraphics=false;UpdateOptions();QueueSave();
+    }
     void UpdateOptions(){
         if(busy)return;busy=true;
         bool s=Choice<string>(console)=="series-s";
-        int fixedOutput=GraphicsOptions.Resolutions.Length;
-        if(s){
-            if(res.Items.Count==fixedOutput){seriesXRes=res.SelectedIndex;res.Items.Add(new ComboBoxItem{Content="1080P · Series S 固定输出"});}
-            res.SelectedIndex=fixedOutput;
-        }else if(res.Items.Count>fixedOutput){res.SelectedIndex=seriesXRes;res.Items.RemoveAt(fixedOutput);}
-        else seriesXRes=res.SelectedIndex;
-        res.IsEnabled=!s;
         string frameType=Choice<string>(fgType);
         bool pcFsr=frameType=="fsr4";
         if(pcFsr)Select(dlss,"off");
         else if(s&&Choice<string>(dlss)=="dlaa")Select(dlss,"quality");
+        Find<TextBlock>("DlssLabel").Text=s?"内部渲染尺寸 / DLSS":"DLSS 超分辨率（NVIDIA）";
+        for(int i=0;i<dlss.Items.Count;i++){
+            var item=(ComboBoxItem)dlss.Items[i];
+            string value=(string)item.Tag;
+            item.Content=!s?DlssLabels[i]:value=="dlaa"?"DLAA（Series S 不支持）":Program.SeriesSRenderPixels(value)+"（"+SeriesSDlssLabels[i]+"）";
+        }
         dlss.IsEnabled=!pcFsr;
         string dlssMode=Choice<string>(dlss);
         bool off=dlssMode=="off",dlaa=dlssMode=="dlaa";
+        if(s){
+            if(res.Items.Count!=GraphicsOptions.SeriesSOutputs.Length){
+                res.Items.Clear();Fill(res,GraphicsOptions.SeriesSOutputs,"1080P · 默认输出","1440P · 需要 DLSS");
+            }
+            Select(res,GraphicsOptions.SeriesSOutputFor(seriesSOutput,dlssMode,frameType));
+        }else{
+            if(res.Items.Count!=GraphicsOptions.Resolutions.Length){
+                res.Items.Clear();Fill(res,GraphicsOptions.Resolutions,"1440P · 原生输出","1080P 场景 → 1440P（较省）","4K · 更清晰、负载更高");
+            }
+            res.SelectedIndex=seriesXRes;
+        }
         framegen.IsEnabled=pcFsr||(!off&&(!dlaa||frameType=="dlss"));
         if(!framegen.IsEnabled)Select(framegen,0);
         else if((frameType=="fsr"||pcFsr)&&Choice<int>(framegen)>2)Select(framegen,2);
         var suggested=hardware.Recommend();
         string reason=hardware.RecommendationReason(suggested);
         string output=Choice<string>(res);
-        string mode=(s?"1080P 输出":"Series X · "+(output=="4k"?"4K 输出":output=="1080to1440"?"1080P 场景 → 1440P":"1440P 输出"))+" · "+(pcFsr?"PC FSR 实验模式（上游固定 Quality）":off?(s?"游戏自身缩放（720P 场景）":"游戏自身缩放"):(s?"DLSS "+Program.SizeFor(dlssMode)+"P 场景":"DLSS "+dlssMode));
+        string outputText=s?output+"P 输出":"Series X · "+(output=="4k"?"4K 输出":output=="1080to1440"?"1080P 场景 → 1440P":"1440P 输出");
+        string renderText=pcFsr?"PC FSR 实验模式（上游固定 Quality）":off?"游戏自身缩放":"DLSS "+(s?SeriesSDlssLabels[dlss.SelectedIndex]:dlssMode);
+        if(s&&!pcFsr)renderText=Program.SeriesSRenderPixels(dlssMode)+" 渲染（"+renderText+"）";
+        string mode=outputText+" · "+renderText;
         hint.Text=mode+" | "+(pcFsr?"实验路径，不保证可用；与 FSR 3 组件不同，可能黑屏或闪退。":reason);
         RefreshGraphicsComponents();
         hardwareStatus.Text=hardware.Footer;hardwareStatus.ToolTip=hardware.Details;
@@ -200,8 +226,13 @@ sealed partial class LauncherWindow {
         if(graphics.Text=="")graphics.Text="当前画质参数均在兼容层帮助中声明（不代表运行一定成功）。";
         foreach(ComboBoxItem item in console.Items)
             if(Equals(item.Tag,"series-s"))item.IsEnabled=!known||capabilities.Flag("--series-s");
-        SetSupportedValues(res,"--res",known);
+        bool seriesS=Choice<string>(console)=="series-s";
+        res.IsEnabled=!seriesS||Choice<string>(dlss)!="off";
+        res.ToolTip=seriesS?"Darner 开启 DLSS 超分辨率后可输出 1440P；关闭 DLSS 时输出 1080P。":null;
+        if(!seriesS)SetSupportedValues(res,"--res",known);
         SetSupportedValues(dlss,"--dlss",known);
+        if(seriesS)foreach(ComboBoxItem item in dlss.Items)
+            if(Equals(item.Tag,"dlaa"))item.IsEnabled=false;
         SetSupportedValues(fgType,"--fg-type",known);
         foreach(ComboBoxItem item in framegen.Items)
             if((int)item.Tag>0)item.IsEnabled=!known||capabilities.Flag("--framegen");
@@ -230,11 +261,11 @@ sealed partial class LauncherWindow {
         status.Text=!binary.Usable?binary.Error+" · 可点击更新兼容层。":g?"已检测到游戏主程序 · 画质设置已独立保存在启动器。":"请选择自己的游戏数据目录后启动。";
     }
     LauncherPreferences CapturePreferences(){
-        return new LauncherPreferences{GameDirectory=game.Text.Trim(),ConsoleMode=Choice<string>(console),Resolution=Choice<string>(res)??GraphicsOptions.Resolutions[seriesXRes],Dlss=Choice<string>(dlss),FrameType=Choice<string>(fgType),FrameCount=Choice<int>(framegen),Fps=Choice<string>(fps),Preload=preload.IsChecked==true,MouseKeyboard=mnk.IsChecked==true,AutoGraphics=autoGraphics};
+        return new LauncherPreferences{GameDirectory=game.Text.Trim(),CacheDirectory=CacheLocation.OverrideDirectory,ConsoleMode=Choice<string>(console),Resolution=GraphicsOptions.Resolutions[seriesXRes],SeriesSOutput=seriesSOutput,Dlss=Choice<string>(dlss),FrameType=Choice<string>(fgType),FrameCount=Choice<int>(framegen),Fps=Choice<string>(fps),Preload=preload.IsChecked==true,MouseKeyboard=mnk.IsChecked==true,AutoGraphics=autoGraphics};
     }
     void ApplyPreferences(LauncherPreferences p){
-        autoGraphics=p.AutoGraphics;game.Text=p.GameDirectory??"";seriesXRes=Math.Max(0,Array.IndexOf(GraphicsOptions.Resolutions,p.Resolution));
-        Select(console,p.ConsoleMode);Select(res,p.Resolution);Select(dlss,p.Dlss);
+        autoGraphics=p.AutoGraphics;game.Text=p.GameDirectory??"";seriesXRes=Math.Max(0,Array.IndexOf(GraphicsOptions.Resolutions,p.Resolution));seriesSOutput=p.SeriesSOutput;
+        Select(console,p.ConsoleMode);Select(dlss,p.Dlss);
         Select(fgType,p.FrameType);Select(fps,p.Fps);Select(framegen,p.FrameCount);
         preload.IsChecked=p.Preload;mnk.IsChecked=p.MouseKeyboard;
     }
@@ -341,11 +372,14 @@ sealed partial class LauncherWindow {
     PerformanceReport perfReport;
     string perfPath="";
     internal const string VideoDemoUrl="https://www.bilibili.com/video/BV1s61XzRENf";
+    const string DomesticShareUrl="https://pan.quark.cn/s/c53acbc13f3a";
     void On(string name,Action action){Find<Button>(name).Click+=delegate{action();};}
     void WireNavigation(){
         var shortcuts=new[]{"","HomeGraphicsNav","HomeCache","HomeDiagnostics","HomePerformance","HomeTasks","HomeVersion"};
         for(int i=0;i<pageNames.Length;i++){int ix=i;Action go=delegate{Navigate(ix);};On("Nav"+pageNames[i],go);if(i>0)On(shortcuts[i],go);}
         On("VideoDemo",delegate{try{Process.Start(new ProcessStartInfo(VideoDemoUrl){UseShellExecute=true});}catch(Exception e){Error("无法打开视频演示："+e.Message);}});
+        Find<Button>("DomesticShare").ToolTip="在浏览器中打开夸克网盘分享页";
+        On("DomesticShare",OpenDomesticShare);
         On("PresetFast",delegate{ApplyPreset(0);});On("PresetBalanced",delegate{ApplyPreset(1);});On("PresetQuality",delegate{ApplyPreset(2);});
         Find<Button>("ExperimentalFsr").Click+=delegate{EnableExperimentalFsr();};
         Find<Button>("GraphicsComponents").Click+=delegate{ShowDiagnostics();RefreshGraphicsComponents();};
@@ -354,7 +388,7 @@ sealed partial class LauncherWindow {
         Find<Button>("OpenWindowsMemory").Click+=delegate{try{Process.Start("SystemPropertiesPerformance.exe");}catch(Exception e){Error(e.Message);}};
         Find<Button>("OpenTaskLogs").Click+=delegate{try{runtime.OpenLogs(false);}catch(Exception e){Error(e.Message);}};
         Find<Button>("OpenGameLogs").Click+=delegate{try{runtime.OpenLogs(true);}catch(Exception e){Error(e.Message);}};
-        Find<Button>("HistoryReleases").Click+=delegate{try{Process.Start(VictoryUpdater.Repo+"/releases");}catch(Exception e){Error(e.Message);}};
+        Find<Button>("HistoryReleases").Click+=delegate{try{Process.Start(VictoryUpdater.LoadSource()+"/releases");}catch(Exception e){Error(e.Message);}};
         Find<Button>("SelectRelease").Click+=delegate{CheckReleases(true);};
         Find<Button>("RollbackVersion").Click+=delegate{RollbackVersion();};
         On("CancelUpdate",CancelCurrentUpdate);On("CancelVccUpdate",CancelCurrentUpdate);
@@ -422,7 +456,7 @@ sealed partial class LauncherWindow {
         }catch(Exception e){Error(e.Message);}
     }
     void SaveGraphicsPreset(string path){
-        var p=CapturePreferences();p.GameDirectory="";p.Preload=false;p.MouseKeyboard=false;p.AutoGraphics=false;p.Save(path);
+        var p=CapturePreferences();p.GameDirectory="";p.CacheDirectory="";p.Preload=false;p.MouseKeyboard=false;p.AutoGraphics=false;p.Save(path);
     }
     void LoadPreset(){
         try{
@@ -496,8 +530,28 @@ sealed partial class LauncherWindow {
 
     void ShowCache(){
         RefreshBinary();
-        var view=new CacheWindow(window,delegate{return game.Text.Trim();},delegate{return binary;},delegate{return updating||Running();},ClearCache,Precompile);
-        view.ShowDialog();
+        cacheWindow=new CacheWindow(window,delegate{return game.Text.Trim();},delegate{return binary;},delegate{return updating||Running();},ClearCache,Precompile,ValidateCacheDirectory,SetCacheDirectory);
+        try{cacheWindow.ShowDialog();}finally{cacheWindow=null;RefreshCacheNotice();RefreshState();}
+    }
+    void ValidateCacheDirectory(string directory){
+        if(updating||Running())throw new InvalidOperationException("请先结束当前运行任务。");
+        if(preferencesLocked)throw new InvalidOperationException("当前配置保护已启用，无法保存缓存位置。");
+        string next=CacheLocation.NormalizeOverride(directory);
+        if(next!=""){
+            if(!binary.Darner||!binary.CanRun)throw new InvalidOperationException("请先安装或确认可信的 Darner。");
+            string cwd=CacheLocation.WorkingDirectory(game.Text.Trim());
+            var actual=CacheLocation.Resolve(cwd,binary,true,next);
+            if(!actual.Known)throw new InvalidOperationException("未能验证新缓存位置："+actual.Error);
+            CacheLocation.CheckWritable(next,cwd);
+        }
+        if(updating||Running())throw new InvalidOperationException("请先结束当前运行任务。");
+    }
+    void SetCacheDirectory(string directory){
+        ValidateCacheDirectory(directory);
+        string next=CacheLocation.NormalizeOverride(directory);
+        var p=CapturePreferences();p.CacheDirectory=next;
+        if(!testMode)p.Save(LauncherPreferences.PathName);
+        CacheLocation.OverrideDirectory=next;
     }
     CacheEvent BeginCacheRecord(string kind,CacheLocation loc,string gamePath){
         var record=CacheHistory.Begin(kind,loc,gamePath,binary);
@@ -524,7 +578,10 @@ sealed partial class LauncherWindow {
             runtime.Start(binary,"清理着色器","clear-shaders",cwd,true,null,delegate(int code,bool stopped,CompileProgress progress){FinishCacheRecord(record,code,stopped,progress);});
         }catch(Exception e){Error(e.Message);}
     }
-    void OpenUrl(){try{Process.Start(VictoryUpdater.Repo+"/releases/latest");}catch(Exception e){Error(e.Message);}}
+    void OpenDomesticShare(){
+        try{Process.Start(new ProcessStartInfo(DomesticShareUrl){UseShellExecute=true});}catch(Exception e){Error("无法打开国内网盘："+e.Message);}
+    }
+    void OpenUrl(){try{Process.Start(VictoryUpdater.LoadSource()+"/releases/latest");}catch(Exception e){Error(e.Message);}}
     void Error(string m){ModernDialog.Show(window,m,"Victory Control Center",MessageBoxButton.OK,MessageBoxImage.Warning);}
     internal int Run(bool test){
         var app=new Application{ShutdownMode=test?ShutdownMode.OnLastWindowClose:ShutdownMode.OnExplicitShutdown};

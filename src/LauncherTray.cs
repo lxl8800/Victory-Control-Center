@@ -77,6 +77,7 @@ sealed partial class LauncherWindow {
     }
     void RequestTrayExit(){
         if(exitPending||exitAllowed)return;
+        if(cacheWindow!=null&&cacheWindow.Copying){Error("正在复制缓存，请等待完成或取消复制后再退出。");return;}
         if(updating){Error("正在更新程序或兼容层。请先完成更新或取消下载，再退出。");return;}
         if(runtime.Stopping){Error("正在结束任务，请稍后再退出。");return;}
         try{

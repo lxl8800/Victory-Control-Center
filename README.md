@@ -2,7 +2,7 @@
 
 **Victory 可视化控制中心** · Windows 原生轻量图形界面
 
-VCC 是面向社区 [Darner（原 VIctory-NVIDIA）](https://codeberg.org/TrustNo1-Coder/Darner) 兼容层的独立可视化设置与运行管理工具，使用 C# / WPF。
+VCC 是面向社区 [Darner（原 VIctory-NVIDIA）](https://codefloe.com/TrustNo1/Darner) 兼容层的独立可视化设置与运行管理工具，使用 C# / WPF。
 
 **[视频演示（哔哩哔哩）](https://www.bilibili.com/video/BV1s61XzRENf)** · **[项目主页](https://github.com/lxl8800/Victory-Control-Center)** · **[下载与版本更新](https://github.com/lxl8800/Victory-Control-Center/releases/latest)**
 
@@ -12,11 +12,11 @@ VCC 是面向社区 [Darner（原 VIctory-NVIDIA）](https://codeberg.org/TrustN
 
 - 综合显卡型号、专用显存、共享 GPU 内存容量和 DXGI 预算、可用系统内存，提供偏保守的流畅、平衡及画质预设。共享条件充足时可适当升档或手动尝试更高画质；详细对照见《使用说明.txt》。
 - 独立更新 VCC 自身程序：从可信项目 GitHub Releases 校验并下载 EXE，保留现有设置和所有运行组件。
-- 从 Codeberg 更新 Darner，支持版本选择、SHA-256 校验和单份回退。现有旧版 `victory.exe` 仍可使用。
+- 从 CodeFloe 查询 Darner 正式版、更新说明和 SHA-256。有官方附件的版本可校验安装并保留一份回退；无附件时可打开官方发布页按说明下载。旧版 `victory.exe` 仍可使用。
 - 查询当前可信兼容层的帮助信息，检查可用参数和命令；不支持的组合不会直接启动。
 - 游戏路径及画质独立保存；配置校验、损坏保护、备份、导入和导出。
 - 支持本地 DLSS / FidelityFX 组件检测与上游按需下载。
-- 着色器预编译、缓存统计、任务管理、环境诊断及历史性能报告。
+- 着色器预编译、缓存统计、更改 Darner 缓存目录、任务管理、环境诊断及历史性能报告。
 - 游戏内置任务控制台；启动器任务日志和 GPU 采样各保留最新 10 份。
 - 关闭窗口隐藏到系统托盘；双击托盘恢复，右键退出时确认结束正在运行的相关游戏及兼容层任务。
 - 超分及插帧运行证据、驱动报告呈现速率、DXGI 显存采样与 NVIDIA 全卡 GPU 使用率（可用时）。
@@ -25,7 +25,7 @@ VCC 是面向社区 [Darner（原 VIctory-NVIDIA）](https://codeberg.org/TrustN
 ## 使用
 
 1. 从 [Releases](https://github.com/lxl8800/Victory-Control-Center/releases) 下载 `Victory-Control-Center-v版本-win-x64.zip`，解压即可运行，无须编译。仅更新程序时可直接下载 `GTA6Launcher.exe`。
-2. 双击 `GTA6Launcher.exe`。点击“更新兼容层”从 Codeberg 获取 Darner，或将自己获取的可信 `darner.exe` 放在同目录。自动更新会切换到 darner.exe，并把旧可执行文件移入回退目录。
+2. 双击 `GTA6Launcher.exe`，点击“更新兼容层”查看 Darner 正式版。如果上游未上传 EXE，点击“打开官方发布页”，按上游说明获取 `darner.exe`，核对 SHA-256 后放在 VCC 同目录。若从 VCC 安装官方附件，旧可执行文件会移入回退目录。查询失败时，可以粘贴新的仓库或发布页地址并重新查询，成功后保存地址。
 3. 选择自行合法取得的完整游戏目录，使用本机推荐画质；按需下载图形组件和预编译。
 4. 点击启动。详细操作见 [使用说明.txt](使用说明.txt)。
 
@@ -48,7 +48,7 @@ powershell.exe -NoProfile -File .\src\Test.ps1
 powershell.exe -NoProfile -File .\src\Publish.ps1 -OutputDirectory "$env:TEMP\VCC-Releases" -Repository "lxl8800/Victory-Control-Center"
 ```
 
-发布标签须与程序版本一致，例如 `v4.1.16.0`。上传独立 `GTA6Launcher.exe`、已编译的 Windows x64 ZIP 及各自的 SHA-256 校验文件，发布说明写入脚本输出的 `SHA-256 of GTA6Launcher.exe: ...`。ZIP 包含 EXE、README 和使用说明，不包含游戏、第三方组件或本机设置。源码可从 GitHub 直接获取，无须维护另一份源码包。构建自动读取 GitHub Actions 仓库或本地 GitHub origin，默认预置 `lxl8800/Victory-Control-Center`，也可指定 `-Repository`。顶部「查看项目更新」打开 Releases；「版本与文件」可查看项目主页或检查并更新 VCC。更新仅替换 EXE，保留设置与第三方组件。若仓库为私有，需有访问权限才能通过浏览器下载；匿名 API 更新需公开可访问的 Releases。
+发布标签须与程序版本一致，例如 `v4.1.26.0`。上传独立 `GTA6Launcher.exe`、已编译的 Windows x64 ZIP 及各自的 SHA-256 校验文件，发布说明写入脚本输出的 `SHA-256 of GTA6Launcher.exe: ...`。ZIP 包含 EXE、README 和使用说明，不包含游戏、第三方组件或本机设置。源码可从 GitHub 直接获取，无须维护另一份源码包。构建自动读取 GitHub Actions 仓库或本地 GitHub origin，默认预置 `lxl8800/Victory-Control-Center`，也可指定 `-Repository`。顶部「查看项目更新」打开 Releases；「版本与文件」可查看项目主页或检查并更新 VCC。更新仅替换 EXE，保留设置与第三方组件。若仓库为私有，需有访问权限才能通过浏览器下载；匿名 API 更新需公开可访问的 Releases。
 
 ## 项目结构
 

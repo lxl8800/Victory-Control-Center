@@ -16,7 +16,7 @@ static class ReleasePicker {
         var current=new TextBlock{Text="本机："+(local==null||!local.Usable?"未安装":local.Verified?local.Tag:"手动版本")+" · 安装 Darner 时会自动迁移旧设置、存档和缓存。",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,8,0,12),Foreground=UiStyle.Brush("#B8C3CE")};Grid.SetRow(current,1);panel.Children.Add(current);
         var combo=new ComboBox{Margin=new Thickness(0,0,0,12),MinHeight=38};
         var style=owner.TryFindResource(typeof(ComboBox)) as Style;if(style!=null)combo.Style=style;
-        foreach(var r in releases)combo.Items.Add(new ComboBoxItem{Content=r.Tag+"  ·  "+(r.Size/1048576.0).ToString("0.0")+" MiB"+(local!=null&&VictoryUpdater.EqualHash(local.Hash,r.Hash)?" · 当前版本":""),Tag=r});
+        foreach(var r in releases)combo.Items.Add(new ComboBoxItem{Content=r.Tag+"  ·  "+(r.CanDownload?(r.Size/1048576.0).ToString("0.0")+" MiB":"手动下载")+(local!=null&&VictoryUpdater.EqualHash(local.Hash,r.Hash)?" · 当前版本":""),Tag=r});
         Grid.SetRow(combo,2);panel.Children.Add(combo);
         var details=new TextBox{IsReadOnly=true,TextWrapping=TextWrapping.Wrap,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Background=UiStyle.Brush("#181C22"),Foreground=UiStyle.Brush("#D7DEE6"),BorderBrush=UiStyle.Brush("#414955"),Padding=new Thickness(12),FontSize=13};
         Grid.SetRow(details,3);panel.Children.Add(details);
@@ -27,10 +27,16 @@ static class ReleasePicker {
         footer.Children.Add(cancel);footer.Children.Add(install);
         combo.SelectionChanged+=delegate{
             var item=combo.SelectedItem as ComboBoxItem;var r=item==null?null:item.Tag as VictoryRelease;
-            if(r==null)return;details.Text="发布日期："+r.Published+"\nSHA-256："+r.Hash+"\n\n上游发布说明（原文）\n"+r.Notes;
-            install.IsEnabled=local==null||!VictoryUpdater.EqualHash(local.Hash,r.Hash);
+            if(r==null)return;details.Text=(r.CanDownload?"":"上游未在此版本附带 EXE。请按官方发布页说明下载 darner.exe，核对 SHA-256 后放到 VCC 同目录。\n\n")+"发布日期："+r.Published+"\nSHA-256："+r.Hash+"\n\n上游发布说明（原文）\n"+r.Notes;
+            install.Content=r.CanDownload?"下载并安装":"打开官方发布页";
+            install.IsEnabled=!r.CanDownload||local==null||!local.CanRun||!VictoryUpdater.EqualHash(local.Hash,r.Hash);
         };
-        cancel.Click+=delegate{view.Close();};install.Click+=delegate{var item=combo.SelectedItem as ComboBoxItem;if(item!=null){selected=(VictoryRelease)item.Tag;view.Close();}};
+        cancel.Click+=delegate{view.Close();};install.Click+=delegate{
+            var item=combo.SelectedItem as ComboBoxItem;if(item==null)return;
+            var r=(VictoryRelease)item.Tag;
+            if(r.CanDownload){selected=r;view.Close();}
+            else try{System.Diagnostics.Process.Start(r.Page);}catch(Exception e){ModernDialog.Show(view,e.Message,"无法打开官方发布页");}
+        };
         combo.SelectedIndex=0;view.ShowDialog();return selected;
     }
 }

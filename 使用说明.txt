@@ -88,6 +88,16 @@ VCC 不附带游戏数据，也不是 Rockstar、NVIDIA、AMD 或 Darner 上游�
 六、更新与回退
 --------------
 
+- 手动更新 VCC 启动器：从 GitHub Releases 下载新版 GTA6Launcher.exe。先退出游戏和预编译任务，
+  再从系统托盘右键点「退出」，然后将新版 GTA6Launcher.exe 覆盖到原来的启动器目录。
+  只需要替换这个文件；darner.exe、游戏路径、画质设置、图形组件、缓存和存档都保留。
+  下载地址：https://github.com/lxl8800/Victory-Control-Center/releases
+  GitHub 上更新源码不代表已发布新 EXE。已有安装请使用 Release 的 EXE 附件，
+  或按 README 的构建说明自行编译。
+- 手动更新 Darner 兼容层：同样先退出游戏、编译任务和 VCC，核对可信来源公布的 SHA-256，
+  然后在原目录把旧 darner.exe 备份到别处，再将新版以 darner.exe 的文件名放回该目录。
+  GTA6Launcher.exe 无需替换。
+
 - 「更新兼容层」核对发布附件的大小、SHA-256 和 Windows x64 PE 格式。首次升级为
   Darner 时会迁移旧设置、存档和着色器缓存，并将有效的旧 EXE 移入 state\rollback。
   若新版已安装且迁移失败，可解决问题后通过「更新兼容层」重试。

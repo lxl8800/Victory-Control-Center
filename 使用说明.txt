@@ -1,4 +1,4 @@
-﻿Victory Control Center（VCC）使用说明（4.1.26）
+﻿Victory Control Center（VCC）使用说明（4.1.27）
 =====================================
 
 VCC 是用于配置和运行 Darner（原 VIctory-NVIDIA）兼容层的 Windows 图形工具。它可以保留游戏路径、
@@ -14,9 +14,12 @@ VCC 不附带游戏数据，也不是 Rockstar、NVIDIA、AMD 或 Darner 上游�
 - 点击顶部「更新兼容层」，从 CodeFloe 查询 Darner 版本和 SHA-256。若未提供 EXE 附件，
   点「打开官方发布页」，按上游说明下载。核对 SHA-256 后，把 darner.exe 放在 VCC 同一目录。
   默认 Darner 仓库：https://codefloe.com/TrustNo1/Darner/
-  遇到查询失败，可在弹窗里粘贴可信的 CodeFloe、Codeberg 或 GitHub 仓库或发布页地址，
+  查询失败时，可以按弹窗提示从「国内网盘」获取新版并手动更新；也可以粘贴可信的仓库
+  或发布页地址（支持 CodeFloe、Codeberg 和 GitHub），
   点击「重新查询」。只有查到正式发布并取得可验证的 SHA-256 才会保存新地址。
 - 点击首页顶部的「国内网盘」，会在默认浏览器打开夸克网盘分享页。
+- 点击顶部的「大葱哥磁力」可查看链接。点击「复制链接」后，可在迅雷或其他 BT 客户端
+  新建任务并粘贴；「用客户端打开」会调用 Windows 默认的磁力链接客户端。
 - 使用 DLSS 或 FSR 3 时，按「环境诊断」提示准备所需图形组件。
   已齐全并被识别的组件不用重复下载。
 

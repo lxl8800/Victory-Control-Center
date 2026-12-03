@@ -18,6 +18,8 @@ static class ModernDialog {
         internal TextBox Input;
         internal TextBlock Validation;
         internal string InputValue;
+        readonly StackPanel content;
+        readonly WrapPanel footer;
         internal Dialog(Window owner,string message,string title,MessageBoxButton buttons,MessageBoxImage image,string repository=null){
             if(Application.Current==null)Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)]=LauncherResources.ScrollBarStyle;
             bool ask=buttons==MessageBoxButton.YesNo||buttons==MessageBoxButton.YesNoCancel||buttons==MessageBoxButton.OKCancel;
@@ -42,16 +44,15 @@ static class ModernDialog {
             top.MouseLeftButtonDown+=delegate(object s,MouseButtonEventArgs e){if(e.ChangedButton==MouseButton.Left&&!(e.OriginalSource is Button)){try{DragMove();}catch{}}};
             var body=new TextBlock{Text=message,FontSize=13,Foreground=UiStyle.Brush("#D7DEE6"),TextWrapping=TextWrapping.Wrap,LineHeight=22,Margin=new Thickness(0,0,8,0)};
             var scroll=new ScrollViewer{Content=body,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,MaxHeight=Math.Max(100,Math.Min(380,SystemParameters.WorkArea.Height-220))};
-            if(repository==null){Grid.SetRow(scroll,1);root.Children.Add(scroll);}
-            else{
-                var content=new StackPanel();Grid.SetRow(content,1);root.Children.Add(content);content.Children.Add(scroll);
+            content=new StackPanel();Grid.SetRow(content,1);root.Children.Add(content);content.Children.Add(scroll);
+            if(repository!=null){
                 scroll.MaxHeight=Math.Max(85,Math.Min(240,SystemParameters.WorkArea.Height-365));
                 var label=new Label{Content="Darner 仓库地址",Padding=new Thickness(0),Margin=new Thickness(0,12,0,6),Foreground=UiStyle.Brush("#D7DEE6")};content.Children.Add(label);
                 Input=new TextBox{Text=repository,MinHeight=34,Padding=new Thickness(8,4,8,4),VerticalContentAlignment=VerticalAlignment.Center,Background=UiStyle.Brush("#121519"),Foreground=UiStyle.Brush("#ECEEF2"),BorderBrush=UiStyle.Brush("#414955"),CaretBrush=UiStyle.Brush("#ECEEF2")};label.Target=Input;content.Children.Add(Input);
                 Validation=new TextBlock{TextWrapping=TextWrapping.Wrap,Foreground=UiStyle.Brush("#F29C85"),Visibility=Visibility.Collapsed,Margin=new Thickness(0,6,0,0)};content.Children.Add(Validation);
                 Input.TextChanged+=delegate{Validation.Visibility=Visibility.Collapsed;};
             }
-            var footer=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,22,0,0)};Grid.SetRow(footer,2);root.Children.Add(footer);
+            footer=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,22,0,0)};Grid.SetRow(footer,2);root.Children.Add(footer);
             if(ask){
                 Reject=Make("取消",false);Reject.Margin=new Thickness(0,0,9,0);
                 Reject.Click+=delegate{Result=buttons==MessageBoxButton.YesNo?MessageBoxResult.No:MessageBoxResult.Cancel;Close();};footer.Children.Add(Reject);
@@ -67,6 +68,29 @@ static class ModernDialog {
         }
         Button Make(string label,bool primary){
             return new Button{Content=label,Style=ButtonStyle(),Foreground=UiStyle.Brush(primary?"#16210D":"#E9EDF2"),Background=UiStyle.Brush(primary?"#A8E05F":"#252A32"),BorderBrush=UiStyle.Brush(primary?"#A8E05F":"#414955"),FontWeight=primary?FontWeights.SemiBold:FontWeights.Normal};
+        }
+        internal TextBox AddLinkActions(string link,Action<string> copy,Action<string> open){
+            var linkBox=new TextBox{Text=link,IsReadOnly=true,TextWrapping=TextWrapping.Wrap,FontFamily=new FontFamily("Consolas"),Padding=new Thickness(9),Margin=new Thickness(0,10,0,0),Background=UiStyle.Brush("#121519"),Foreground=UiStyle.Brush("#ECEEF2"),BorderBrush=UiStyle.Brush("#414955")};
+            System.Windows.Automation.AutomationProperties.SetName(linkBox,"磁力链接");
+            content.Children.Add(linkBox);
+            var status=new TextBlock{TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,8,0,0)};
+            content.Children.Add(status);
+            footer.Children.Clear();
+            Reject=Make("关闭",false);Reject.Click+=delegate{Close();};Reject.Margin=new Thickness(0,0,9,0);
+            Alternative=Make("复制链接",false);Alternative.Margin=new Thickness(0,0,9,0);
+            Alternative.Click+=delegate{
+                try{copy(link);status.Text="已复制，可以粘贴到迅雷或其他 BT 客户端。";}
+                catch(System.Runtime.InteropServices.ExternalException){status.Text="暂时无法写入剪贴板，请选中链接后按 Ctrl+C。";}
+            };
+            Accept=Make("用客户端打开",true);
+            const string openError="无法打开默认磁力客户端。请复制链接，到迅雷或其他 BT 客户端新建下载任务。";
+            Accept.Click+=delegate{
+                try{open(link);Close();}
+                catch(System.ComponentModel.Win32Exception){status.Text=openError;}
+                catch(InvalidOperationException){status.Text=openError;}
+            };
+            footer.Children.Add(Reject);footer.Children.Add(Alternative);footer.Children.Add(Accept);
+            return linkBox;
         }
     }
     internal static MessageBoxResult Show(Window owner,string message,string title="Victory Control Center",MessageBoxButton buttons=MessageBoxButton.OK,MessageBoxImage image=MessageBoxImage.Information,MessageBoxResult defaultResult=MessageBoxResult.None){
@@ -85,9 +109,19 @@ static class ModernDialog {
         d.Accept.Content="复制旧缓存";d.Alternative.Content="只切换位置";
         d.ShowDialog();return d.Result;
     }
-    internal static string RetryReleaseSource(Window owner,string failure,string attempted){
-        var d=new Dialog(owner,"版本查询失败："+failure+"\n\n可以粘贴可信的 Darner 仓库主页，重新查询正式发布。通过验证的地址会保存为下次查询地址。","查询兼容层版本",MessageBoxButton.OKCancel,MessageBoxImage.Warning,attempted);
+    internal static string RetryReleaseSource(Window owner,string failure,string attempted,bool notFound){
+        string manual="手动更新：可从顶部「国内网盘」获取新版 darner.exe。核对来源和 SHA-256 后，先退出游戏、编译任务和 VCC，再用新版 darner.exe 替换启动器目录里的旧文件。";
+        string reason=notFound?"Darner 仓库地址当前不可访问（404），暂时无法在线查询。":"版本查询失败："+failure;
+        var d=new Dialog(owner,manual+"\n\n"+reason+"\n\n也可以粘贴可信的 Darner 仓库主页重新查询。验证成功的地址将保存。","查询兼容层版本",MessageBoxButton.OKCancel,MessageBoxImage.Warning,attempted);
         d.ShowDialog();return d.InputValue;
+    }
+    static Dialog MagnetDialog(Window owner,string link,Action<string> copy,Action<string> open,out TextBox linkBox){
+        var d=new Dialog(owner,"可复制下方链接，粘贴到迅雷或其他支持磁力链接的 BT 客户端。已设置默认客户端时，也可以直接打开。","大葱哥磁力链接",MessageBoxButton.OK,MessageBoxImage.Information);
+        linkBox=d.AddLinkActions(link,copy,open);return d;
+    }
+    internal static void ShowMagnet(Window owner,string link){
+        TextBox linkBox;
+        MagnetDialog(owner,link,Clipboard.SetText,value=>System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(value){UseShellExecute=true}),out linkBox).ShowDialog();
     }
     internal static bool Test(Window owner,string preview){
         var dialog=new Dialog(owner,"将调用上游全量着色器预编译，不会进入游戏。\n\n编译日志与实际进度将显示在任务窗口中。是否开始？","预编译着色器",MessageBoxButton.YesNo,MessageBoxImage.Information);
@@ -112,5 +146,21 @@ static class ModernDialog {
             if(retry.IsVisible){retry.Input.Text="  "+VictoryUpdater.Repo+"/  ";retry.Accept.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));}
         }));};
         retry.ShowDialog();return invalidShown&&retry.InputValue==VictoryUpdater.Repo;
+    }
+    internal static bool TestMagnet(Window owner,string link){
+        string copied=null,opened=null;bool stayedOpen=false;
+        TextBox linkBox;
+        var d=MagnetDialog(owner,link,value=>copied=value,value=>{
+            if(opened==null){opened="failed";throw new System.ComponentModel.Win32Exception();}
+            opened=value;
+        },out linkBox);
+        d.Loaded+=delegate{d.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(delegate{
+            d.Alternative.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            d.Accept.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            stayedOpen=d.IsVisible;
+            if(stayedOpen)d.Accept.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        }));};
+        d.ShowDialog();
+        return linkBox.IsReadOnly&&linkBox.Text==link&&copied==link&&opened==link&&stayedOpen;
     }
 }

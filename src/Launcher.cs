@@ -9,8 +9,8 @@ using System.Security.Cryptography;
 
 [assembly: System.Reflection.AssemblyTitle("Victory Control Center")]
 [assembly: System.Reflection.AssemblyProduct("Victory Control Center")]
-[assembly: System.Reflection.AssemblyVersion("4.1.26.0")]
-[assembly: System.Reflection.AssemblyFileVersion("4.1.26.0")]
+[assembly: System.Reflection.AssemblyVersion("4.1.27.0")]
+[assembly: System.Reflection.AssemblyFileVersion("4.1.27.0")]
 
 static class Program {
     internal const string Release = "v2026.11.29.05";

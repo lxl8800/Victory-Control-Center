@@ -3,6 +3,7 @@ using System.IO;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Net;
 using System.Windows;
 using System.Windows.Controls;
 
@@ -39,7 +40,10 @@ sealed partial class LauncherWindow {
                 if(e.Cancelled)return;
                 try{
                     if(e.Error!=null){
-                        string next=ModernDialog.RetryReleaseSource(window,e.Error.Message,source);
+                        var networkError=e.Error as WebException;
+                        var response=networkError==null?null:networkError.Response as HttpWebResponse;
+                        bool notFound=response!=null&&response.StatusCode==HttpStatusCode.NotFound;
+                        string next=ModernDialog.RetryReleaseSource(window,e.Error.Message,source,notFound);
                         if(next!=null)CheckReleases(history,next);
                         return;
                     }

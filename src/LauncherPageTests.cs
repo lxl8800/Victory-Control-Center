@@ -66,15 +66,16 @@ sealed partial class LauncherWindow {
         Check(VideoDemoUrl=="https://www.bilibili.com/video/BV1s61XzRENf"&&Find<Button>("VideoDemo").IsEnabled,"Video demo URL");
         Click("ProjectUpdates");Check(testProjectUrl==VccUpdater.ProjectUrl(true),"Header project updates link");
         double savedWidth=window.Width;window.Width=window.MinWidth;window.UpdateLayout();
-        var projectButton=Find<Button>("ProjectUpdates");
-        var shareButton=Find<Button>("DomesticShare");
-        var launchButton=Find<Button>("LaunchGame");
-        var projectBounds=projectButton.TransformToAncestor(view).TransformBounds(new Rect(new Point(0,0),projectButton.RenderSize));
-        var shareBounds=shareButton.TransformToAncestor(view).TransformBounds(new Rect(new Point(0,0),shareButton.RenderSize));
-        var launchBounds=launchButton.TransformToAncestor(view).TransformBounds(new Rect(new Point(0,0),launchButton.RenderSize));
         var pageTitle=Find<TextBlock>("PageTitle");
         var titleBounds=pageTitle.TransformToAncestor(view).TransformBounds(new Rect(new Point(0,0),pageTitle.RenderSize));
-        Check(titleBounds.Width>=104&&projectBounds.Width>=110&&projectBounds.Right<=shareBounds.Left&&shareBounds.Right<=launchBounds.Left&&launchBounds.Right<=view.ActualWidth,"Header buttons fit minimum width");
+        var bounds=new List<Rect>();
+        foreach(Button button in Find<WrapPanel>("HeaderActions").Children){
+            var box=button.TransformToAncestor(view).TransformBounds(new Rect(new Point(0,0),button.RenderSize));
+            Check(box.Width>=84.5&&box.Left>=titleBounds.Right-.5&&box.Right<=view.ActualWidth+.5,"Header action fits minimum width: "+button.Name+" "+box+"; page title "+titleBounds+"; window width "+view.ActualWidth);
+            foreach(var other in bounds)Check(!box.IntersectsWith(other),"Header actions do not overlap");
+            bounds.Add(box);
+        }
+        Check(bounds.Count==5&&Find<Button>("MagnetShare").IsEnabled,"Magnet entry is visible and enabled");
         Snapshot(view,"page-Home-min-width.png");
         window.Width=savedWidth;window.UpdateLayout();
         results.Add("PASS HOME: seven navigation buttons, six home shortcuts, launch protection, video and project release URL; header fits minimum width.");
@@ -310,6 +311,7 @@ sealed partial class LauncherWindow {
                         TestPages(results);
                         Navigate(0);window.UpdateLayout();
                         if(!ModernDialog.Test(window,Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"dialog-preview.png")))throw new Exception("Dialog cancel default");
+                        Check(ModernDialog.TestMagnet(window,MagnetShareUri),"Magnet dialog can copy or open the same link and stays open on failure");
                         var element=(FrameworkElement)window.Content;
                         Snapshot(element,"launcher-preview.png");
                         File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"ui-test.txt"),String.Join("\n",results.ToArray())+"\nPASS: graphics parameter constraints, AMD/experimental presets, dialog cancellation, all page renders. Window "+element.ActualWidth+"x"+element.ActualHeight,Program.UTF8);

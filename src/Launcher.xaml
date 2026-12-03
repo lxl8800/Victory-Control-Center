@@ -216,7 +216,7 @@
       <StackPanel Margin="8,0,0,24">
        <TextBlock Text="Victory" FontFamily="Segoe UI" FontWeight="Bold" FontSize="26"/>
        <TextBlock Text="Control Center" Foreground="{StaticResource SunsetAccent}" FontFamily="Segoe UI" FontWeight="Bold" FontSize="17" Margin="0,-5,0,0"/>
-       <TextBlock Text="VCC / 4.1.26" FontSize="10" Foreground="#76828D" FontFamily="Segoe UI" Margin="0,8,0,0"/>
+       <TextBlock Text="VCC / 4.1.27" FontSize="10" Foreground="#76828D" FontFamily="Segoe UI" Margin="0,8,0,0"/>
       </StackPanel>
       <ScrollViewer x:Name="NavScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel><TextBlock Text="启动中心" Foreground="#77818D" FontSize="11" Margin="9,0,0,10"/><Button x:Name="NavHome" Background="Transparent" BorderBrush="Transparent" Padding="12,11" Margin="0,0,0,5"><Grid Width="146"><Grid.ColumnDefinitions><ColumnDefinition Width="30"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock x:Name="NavHomeIcon" Text="&#xE80F;" FontFamily="Segoe MDL2 Assets" FontSize="16" VerticalAlignment="Center" Foreground="#A0A7B2"/><TextBlock Grid.Column="1" Text="游戏主页" FontWeight="SemiBold" FontSize="13" Foreground="{Binding Foreground,RelativeSource={RelativeSource AncestorType=Button}}"/></Grid></Button>
 <Button x:Name="NavGraphics" Background="Transparent" BorderBrush="Transparent" Padding="12,11" Margin="0,0,0,5"><Grid Width="146"><Grid.ColumnDefinitions><ColumnDefinition Width="30"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock x:Name="NavGraphicsIcon" Text="&#xE7F4;" FontFamily="Segoe MDL2 Assets" FontSize="16" VerticalAlignment="Center" Foreground="#A0A7B2"/><TextBlock Grid.Column="1" Text="画质设置" FontWeight="SemiBold" FontSize="13" Foreground="{Binding Foreground,RelativeSource={RelativeSource AncestorType=Button}}"/></Grid></Button>
@@ -230,9 +230,15 @@
     </Border>
     <Grid Grid.Column="1">
      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-     <Grid Margin="22,18,22,16"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-      <StackPanel><TextBlock x:Name="PageTitle" Text="游戏主页" FontSize="26" FontWeight="Bold"/><WrapPanel Orientation="Horizontal" Margin="0,6,0,0"><TextBlock x:Name="PageSubtitle" Text="HOME" FontFamily="Segoe UI" FontSize="11" Foreground="#A0A7B2" VerticalAlignment="Center"/><Border Background="#252B32" CornerRadius="5" Padding="7,3" Margin="10,0,0,0"><TextBlock x:Name="VersionLabel" Text="检测版本中" FontFamily="Segoe UI" FontSize="11" Foreground="#B5BEC9"/></Border></WrapPanel></StackPanel>
-      <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"><Button x:Name="UpdateLatest" Content="更新兼容层" Width="112" Height="42" Margin="0,0,9,0" Padding="8,7"/><Button x:Name="ProjectUpdates" Content="查看项目更新" Width="112" Height="42" Margin="0,0,9,0" Padding="8,7" ToolTip="打开 VCC 项目的 GitHub Releases 发布页"/><Button x:Name="DomesticShare" Content="国内网盘" Width="85" Height="42" Margin="0,0,9,0" Padding="8,7"/><Button x:Name="LaunchGame" Content="▶  启动游戏" Style="{StaticResource Primary}" Width="132" Height="42" Padding="8,7"/></StackPanel>
+     <Grid Margin="22,18,22,16"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+      <StackPanel Width="150" Margin="0,0,14,0"><TextBlock x:Name="PageTitle" Text="游戏主页" FontSize="26" FontWeight="Bold"/><WrapPanel Orientation="Horizontal" Margin="0,6,0,0"><TextBlock x:Name="PageSubtitle" Text="HOME" FontFamily="Segoe UI" FontSize="11" Foreground="#A0A7B2" VerticalAlignment="Center"/><Border Background="#252B32" CornerRadius="5" Padding="7,3" Margin="10,0,0,0"><TextBlock x:Name="VersionLabel" Text="检测版本中" FontFamily="Segoe UI" FontSize="11" Foreground="#B5BEC9"/></Border></WrapPanel></StackPanel>
+      <WrapPanel x:Name="HeaderActions" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center">
+       <Button x:Name="MagnetShare" Content="大葱哥磁力" Width="104" Height="42" Margin="0,0,9,6" Padding="8,7" ToolTip="查看磁力链接，复制或用 BT 客户端打开"/>
+       <Button x:Name="UpdateLatest" Content="更新兼容层" Width="112" Height="42" Margin="0,0,9,6" Padding="8,7"/>
+       <Button x:Name="ProjectUpdates" Content="查看项目更新" Width="112" Height="42" Margin="0,0,9,6" Padding="8,7" ToolTip="打开 VCC 项目的 GitHub Releases 发布页"/>
+       <Button x:Name="DomesticShare" Content="国内网盘" Width="85" Height="42" Margin="0,0,9,6" Padding="8,7"/>
+       <Button x:Name="LaunchGame" Content="▶  启动游戏" Style="{StaticResource Primary}" Width="132" Height="42" Margin="0,0,0,6" Padding="8,7"/>
+      </WrapPanel>
      </Grid>
      <ScrollViewer x:Name="PageScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
  <Grid Margin="22,0,22,12"><StackPanel x:Name="PageHome" Visibility="Visible">
@@ -279,7 +285,7 @@
       <Border Background="#272D35" CornerRadius="4" Padding="6,3"><TextBlock Text="Alt+Enter" FontSize="11"/></Border>
       <TextBlock Text=" 无边框全屏" FontSize="11" Foreground="#A0A7B2" VerticalAlignment="Center"/>
      </StackPanel>
-     <TextBlock Text="UI 4.1.26  /  独立启动器" Foreground="#828C99" FontSize="11" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+     <TextBlock Text="UI 4.1.27  /  独立启动器" Foreground="#828C99" FontSize="11" HorizontalAlignment="Right" VerticalAlignment="Center"/>
      <Grid Grid.Row="1" VerticalAlignment="Stretch" Margin="0,0,0,5">
       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
       <TextBlock x:Name="HardwareStatus" Text="● 正在检测本机硬件" Foreground="#A8E05F" FontSize="11" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>

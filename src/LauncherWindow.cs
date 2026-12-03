@@ -373,6 +373,7 @@ sealed partial class LauncherWindow {
     string perfPath="";
     internal const string VideoDemoUrl="https://www.bilibili.com/video/BV1s61XzRENf";
     const string DomesticShareUrl="https://pan.quark.cn/s/c53acbc13f3a";
+    internal const string MagnetShareUri="magnet:?xt=urn:btih:465d6a0eac381e68ca77115f44f19f0c968b9590&tr=udp://open.tracker.cl:1337/announce";
     void On(string name,Action action){Find<Button>(name).Click+=delegate{action();};}
     void WireNavigation(){
         var shortcuts=new[]{"","HomeGraphicsNav","HomeCache","HomeDiagnostics","HomePerformance","HomeTasks","HomeVersion"};
@@ -380,6 +381,7 @@ sealed partial class LauncherWindow {
         On("VideoDemo",delegate{try{Process.Start(new ProcessStartInfo(VideoDemoUrl){UseShellExecute=true});}catch(Exception e){Error("无法打开视频演示："+e.Message);}});
         Find<Button>("DomesticShare").ToolTip="在浏览器中打开夸克网盘分享页";
         On("DomesticShare",OpenDomesticShare);
+        On("MagnetShare",delegate{ModernDialog.ShowMagnet(window,MagnetShareUri);});
         On("PresetFast",delegate{ApplyPreset(0);});On("PresetBalanced",delegate{ApplyPreset(1);});On("PresetQuality",delegate{ApplyPreset(2);});
         Find<Button>("ExperimentalFsr").Click+=delegate{EnableExperimentalFsr();};
         Find<Button>("GraphicsComponents").Click+=delegate{ShowDiagnostics();RefreshGraphicsComponents();};

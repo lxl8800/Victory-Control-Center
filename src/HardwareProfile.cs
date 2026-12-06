@@ -14,38 +14,18 @@ sealed class GraphicsAdapter {
     internal ulong LocalBudget,LocalUsage,SharedBudget,SharedUsage;
     internal int RtxSeries {
         get {
-            var m=Regex.Match(Name??"",@"\bGeForce\s+RTX\s+([2-9])\d{3}\b",RegexOptions.IgnoreCase);
-            return Vendor==0x10de&&m.Success?Int32.Parse(m.Groups[1].Value):0;
+            if(Vendor!=0x10de)return 0;
+            string name=Regex.Replace(Name??"",@"[^A-Za-z0-9]+"," ");
+            if(Regex.IsMatch(name,@"\bRTX\s+PRO\b|\bRTX\b.*\bBlackwell\b",RegexOptions.IgnoreCase))return 5;
+            if(Regex.IsMatch(name,@"\bRTX\b.*\bAda\b",RegexOptions.IgnoreCase))return 4;
+            if(Regex.IsMatch(name,@"\bRTX\s+A\d",RegexOptions.IgnoreCase))return 3;
+            var m=Regex.Match(name,@"\bRTX\s+(?:(?:TM|R)\s+)?([2-9])\d{3}\b",RegexOptions.IgnoreCase);
+            return !m.Success?0:Regex.IsMatch(name,@"\bQuadro\b",RegexOptions.IgnoreCase)?2:Int32.Parse(m.Groups[1].Value);
         }
     }
-    internal bool Dlss {get{return Vendor==0x10de&&Regex.IsMatch(Name??"",@"\bRTX\b",RegexOptions.IgnoreCase);}}
-    internal bool HasVram(int gb){return MemoryKnown&&gb>0&&Dedicated>=((ulong)gb*HardwareProfile.GB-256UL*1024*1024);}
+    internal bool Dlss{get{return RtxSeries!=0;}}
     internal ulong LocalRoom{get{return LocalBudget>LocalUsage?LocalBudget-LocalUsage:0;}}
     internal ulong SharedRoom{get{return SharedBudget>SharedUsage?SharedBudget-SharedUsage:0;}}
-    internal int RtxTier{
-        get{
-            var m=Regex.Match(Name??"",@"\bGeForce\s+RTX\s+[2-9](\d{3})\b",RegexOptions.IgnoreCase);
-            return Vendor==0x10de&&m.Success?Int32.Parse(m.Groups[1].Value):0;
-        }
-    }
-    internal bool SharedBoostTier{get{return HighTier||(RtxSeries>=4&&RtxSeries<=5&&RtxTier>=60);}}
-    internal bool HighTier{
-        get{
-            var m=Regex.Match(Name??"",@"\bGeForce\s+RTX\s+([2-9])(\d{3})\b",RegexOptions.IgnoreCase);
-            if(!m.Success||Vendor!=0x10de)return false;
-            int generation=Int32.Parse(m.Groups[1].Value),tier=Int32.Parse(m.Groups[2].Value);
-            return generation>=3&&generation<=5&&tier>=70;
-        }
-    }
-    internal bool AmdDiscrete{get{return Vendor==0x1002&&!Integrated;}}
-    internal bool AmdHighTier{
-        get{
-            var m=Regex.Match(Name??"",@"\bRX\s+([679])(\d{3})\b",RegexOptions.IgnoreCase);
-            if(!AmdDiscrete||!m.Success)return false;
-            int generation=Int32.Parse(m.Groups[1].Value),tier=Int32.Parse(m.Groups[2].Value);
-            return generation==6?tier>=800:generation==7?tier>=700:tier>=700;
-        }
-    }
     internal string VendorName {get{return Vendor==0x10de?"NVIDIA":Vendor==0x1002?"AMD":Vendor==0x8086?"Intel":"未知";}}
     internal string MemoryText {get{return !MemoryKnown?"显存未知":(Integrated?"专用/预留 ":"显存 ")+HardwareProfile.Gib(Dedicated)+" GB";}}
     internal static bool IsIntegrated(string name,ulong memory,bool known,uint vendor){
@@ -58,6 +38,8 @@ sealed class HardwareProfile {
     internal List<GraphicsAdapter> Adapters=new List<GraphicsAdapter>();
     internal GraphicsAdapter Gpu;
     internal ulong Ram,AvailableRam;
+    internal uint MonitorHeight,MonitorHz;
+    internal bool HagsEnabled;
     internal string Source="未检测";
     internal string Cpu="";
     internal static string Gib(ulong bytes){return ((double)bytes/GB).ToString("0.#",CultureInfo.InvariantCulture);}
@@ -66,36 +48,18 @@ sealed class HardwareProfile {
     }
     internal string MemoryBudgetDetails{
         get{
-            var a=Gpu;if(a==null||!a.MemoryKnown)return "共享 GPU 内存：未知；不启用共享内存加分。";
+            var a=Gpu;if(a==null||!a.MemoryKnown)return "共享 GPU 内存：未知。";
             return "共享 GPU 内存容量："+Gib(a.Shared)+" GiB（系统允许上限，不是独立显存）\n"
                 +"当前 VCC 进程 DXGI 本地预算："+(a.LocalBudgetKnown?Gib(a.LocalBudget)+" GiB；预算余量 "+Gib(a.LocalRoom)+" GiB":"未知")+"\n"
                 +"当前 VCC 进程 DXGI 非本地预算："+(a.SharedBudgetKnown?Gib(a.SharedBudget)+" GiB；预算余量 "+Gib(a.SharedRoom)+" GiB":"未知")+"\n"
                 +"系统当前可用物理内存："+(AvailableRam>0?Gib(AvailableRam)+" GiB":"未知")+"\n"
-                +"共享内存辅助升档："+(SharedBoostReady?"条件满足（仅推荐尝试）":"条件未满足或未知")+"。预算随系统负载及进程变化，实际游戏用量以日志为准。";
+                +"实际游戏用量以日志为准。";
         }
-    }
-    internal bool EnoughRam{get{return Ram>=24*GB-512UL*1024*1024;}}
-    internal bool SharedBoostReady{
-        get{
-            var a=Gpu;
-            return a!=null&&!a.Integrated&&a.MemoryKnown&&EnoughRam&&AvailableRam>=10*GB
-                &&a.Shared>=8*GB&&a.SharedBudgetKnown&&a.SharedRoom>=8*GB
-                &&a.LocalBudgetKnown&&a.LocalRoom>=6*GB;
-        }
-    }
-    bool Dedicated2K{
-        get{return Gpu!=null&&EnoughRam&&Gpu.HasVram(12)&&(!Gpu.LocalBudgetKnown||Gpu.LocalRoom>=8*GB);}
-    }
-    bool CanTry2K{
-        get{return Gpu!=null&&EnoughRam&&Gpu.HasVram(8)&&((Gpu.HighTier&&Dedicated2K)||(Gpu.SharedBoostTier&&SharedBoostReady));}
-    }
-    bool Dedicated4K{
-        get{return Gpu!=null&&Gpu.HighTier&&Gpu.RtxTier>=90&&Gpu.HasVram(24)&&EnoughRam&&Gpu.LocalBudgetKnown&&Gpu.LocalRoom>=16*GB;}
     }
     internal string Details {
         get {
             var all=Adapters.Select(x=>x.Name+" · "+x.MemoryText+(x.Integrated?" · 核显":"")).ToArray();
-            return "检测方式："+Source+"\n"+(String.IsNullOrEmpty(Cpu)?"":"CPU："+Cpu+"\n")+"物理内存："+(Ram>0?Gib(Ram)+" GB":"未知")+"\n"+(all.Length==0?"未发现硬件显卡":String.Join("\n",all))+"\n\n"+MemoryBudgetDetails+"\n推荐依据优先使用独显；实际运行显卡由系统和兼容层决定。";
+            return "检测方式："+Source+"\n"+(String.IsNullOrEmpty(Cpu)?"":"CPU："+Cpu+"\n")+"物理内存："+(Ram>0?Gib(Ram)+" GB":"未知")+"\n"+(all.Length==0?"未发现硬件显卡":String.Join("\n",all))+"\n\n"+MemoryBudgetDetails+"\n主屏："+(MonitorHeight>0?MonitorHeight+" 像素高，"+MonitorHz+" Hz":"未知")+"；GPU 硬件调度："+(HagsEnabled?"开启":"未开启或未知")+"。\n推荐优先按独显计算；实际运行显卡由系统和兼容层决定。";
         }
     }
     internal static HardwareProfile Detect(){
@@ -117,6 +81,14 @@ sealed class HardwareProfile {
             }catch{}
         }
         try{using(var key=Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\CentralProcessor\0"))if(key!=null)h.Cpu=Convert.ToString(key.GetValue("ProcessorNameString","")).Trim();}catch{}
+        try{
+            var mode=new DISPLAY_MODE{Size=(ushort)Marshal.SizeOf(typeof(DISPLAY_MODE))};
+            if(EnumDisplaySettings(null,-1,ref mode)){h.MonitorHeight=mode.Height;h.MonitorHz=mode.Refresh;}
+        }catch{}
+        try{
+            using(var key=Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\GraphicsDrivers"))
+                h.HagsEnabled=key!=null&&Equals(key.GetValue("HwSchMode"),2);
+        }catch{}
         h.Gpu=Choose(h.Adapters);return h;
     }
     internal static GraphicsAdapter Choose(IEnumerable<GraphicsAdapter> adapters){
@@ -129,6 +101,14 @@ sealed class HardwareProfile {
         internal ulong TotalPhys,AvailPhys,TotalPage,AvailPage,TotalVirtual,AvailVirtual,AvailExtended;
     }
     [DllImport("kernel32.dll",SetLastError=true)] static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX status);
+    // Fields used from Windows DEVMODEW (including the display union).
+    [StructLayout(LayoutKind.Explicit,Size=220)] struct DISPLAY_MODE {
+        [FieldOffset(68)] internal ushort Size;
+        [FieldOffset(176)] internal uint Height;
+        [FieldOffset(184)] internal uint Refresh;
+    }
+    [DllImport("user32.dll",EntryPoint="EnumDisplaySettingsW",CharSet=CharSet.Unicode,ExactSpelling=true)]
+    static extern bool EnumDisplaySettings(string device,int mode,ref DISPLAY_MODE settings);
     [StructLayout(LayoutKind.Sequential,CharSet=CharSet.Unicode)] struct DXGI_ADAPTER_DESC1 {
         [MarshalAs(UnmanagedType.ByValTStr,SizeConst=128)] internal string Description;
         internal uint VendorId,DeviceId,SubSysId,Revision;
@@ -173,74 +153,93 @@ sealed class HardwareProfile {
         }finally{Marshal.Release(factory);}
         return list;
     }
-    internal string RecommendationReason(LauncherPreferences recommended=null){
-        var a=Gpu;if(a==null)return "未识别显卡：采用保守设置，不自动启用 DLSS 或插帧。";
-        if(a.Integrated)return "核显 / 共享内存：仅建议 Series S 低负载尝试，不能保证游戏可运行。";
-        if(a.AmdDiscrete)return (a.AmdHighTier&&Dedicated2K?"AMD 高性能独显：建议 Series X 1440P 试运行。":"AMD 独显：建议 Series S 1080P 试运行。")+" 默认使用游戏自身缩放，FSR 3 插帧在此上游版本依赖 DLSS；PC FSR 可单独实验，非 NVIDIA 兼容性尚未验证。";
-        if(!a.Dlss)return a.VendorName+"：使用游戏自身缩放，默认关闭 DLSS 与插帧；运行兼容性需实测。";
-        if(!a.MemoryKnown)return "显存未可靠识别：保守使用 Series S，关闭插帧。";
-        if(!EnoughRam)return "系统内存偏少：采用 Series S 保守设置，建议系统管理虚拟内存。";
-        if(!a.HasVram(8))return "显存未达到约 8 GB 档位：优先降低渲染负载，关闭插帧以节约显存。";
-        var p=recommended??Recommend();
-        string resolution=p.ConsoleMode=="series-x"?(p.Resolution=="4k"?"Series X 4K":"Series X 1440P"):"Series S 1080P";
-        string fg=p.FrameType=="fsr"?"FSR 3 2X（需 DLSS 及两套组件）":p.FrameType=="dlss"?"DLSS 2X":"关闭插帧";
-        return "推荐 "+resolution+" / DLSS "+p.Dlss+" / "+fg+"。"+(p.ConsoleMode=="series-x"&&!Dedicated2K?"共享内存条件允许尝试升档，仍可能显存超预算；可切换流畅优先。":p.ConsoleMode=="series-s"&&a.SharedBoostTier&&!SharedBoostReady?"共享预算或可用系统内存不足/未知，保守推荐；可手动调整。":"实际性能以游戏测试为准。");
+    const ulong MiB=1024*1024;
+    ulong BudgetMiB{
+        get{return Gpu==null?0:Gpu.LocalBudgetKnown?Gpu.LocalBudget/MiB:Gpu.MemoryKnown?(Gpu.Dedicated/MiB)*933/1000:0;}
+    }
+    int GraphicsTier(List<string> reasons=null){
+        ulong budget=BudgetMiB;
+        int tier=budget<5500?0:budget<9000?1:budget<14000?2:budget<20000?3:4;
+        if(reasons!=null)reasons.Add((Gpu!=null&&Gpu.LocalBudgetKnown?"DXGI 本地预算 "+budget+" MiB":budget>0?"按专用显存的 93.3% 估算预算 "+budget+" MiB":"显存预算未知")+" → 档位 "+tier);
+        if(tier>1&&Ram/MiB>0&&Ram/MiB<=16896){tier=1;if(reasons!=null)reasons.Add("物理内存不超过 16.5 GiB，最高档位 1");}
+        if(tier>1&&Gpu!=null&&Gpu.Name.IndexOf("laptop",StringComparison.OrdinalIgnoreCase)>=0){tier=1;if(reasons!=null)reasons.Add("笔记本显卡，最高档位 1");}
+        if(tier>2&&RtxSeries<4){tier=2;if(reasons!=null)reasons.Add("RTX 20/30 或未识别到 RTX，最高档位 2");}
+        return tier;
+    }
+    int RtxSeries{get{return Gpu==null?0:Gpu.RtxSeries;}}
+    internal string RecommendationReason(){
+        var reasons=new List<string>();
+        int tier=GraphicsTier(reasons);
+        if(RtxSeries==0)reasons.Add("未识别到 RTX，使用 Series S 720P 场景和游戏自身缩放");
+        else if(tier>=3)reasons.Add(MonitorHeight>0?"按主屏 "+MonitorHeight+" 像素高度选择输出":"主屏高度未知，按档位选择输出");
+        if(RtxSeries<4)reasons.Add("自动关闭插帧");
+        else if(!HagsEnabled)reasons.Add("未检测到 GPU 硬件调度开启，关闭插帧");
+        else if(tier<2)reasons.Add("档位较低，关闭插帧以保留纹理空间");
+        else reasons.Add("RTX 40 或更新且已开启 GPU 硬件调度，推荐 DLSS 2X");
+        if(MonitorHz>=100)reasons.Add(MonitorHz+" Hz 主屏，推荐不限帧");
+        return String.Join("；",reasons)+"。关闭光追。";
     }
     internal LauncherPreferences Recommend(){
-        var p=new LauncherPreferences{ConsoleMode="series-s",Resolution="1440",Dlss="off",FrameType="auto",FrameCount=0,Fps="1000",Preload=false,MouseKeyboard=false,AutoGraphics=true};
-        var a=Gpu;if(a==null||a.Integrated)return p;
-        if(a.AmdDiscrete){if(a.AmdHighTier&&Dedicated2K)p.ConsoleMode="series-x";return p;}
-        if(!a.Dlss)return p;
-        bool enoughRam=EnoughRam;
-        bool medium=a.HasVram(8)&&enoughRam;
-        bool x=CanTry2K;
-        p.Dlss=x?(a.HasVram(16)?"quality":a.HasVram(12)?"balanced":"performance"):medium?"balanced":"performance";
-        p.ConsoleMode=x?"series-x":"series-s";
-        if(x&&Dedicated4K){p.Resolution="4k";p.Dlss="balanced";}
-        if(medium&&a.RtxSeries>=4&&a.RtxSeries<=5){p.FrameType="dlss";p.FrameCount=2;}
-        else if(medium&&(a.RtxSeries==2||a.RtxSeries==3)){p.FrameType="fsr";p.FrameCount=2;}
+        // Darner v2026.12.03.01, crates/darner-gpu/src/rig.rs. Windows data is collected by VCC.
+        int tier=GraphicsTier(),rtx=RtxSeries;
+        var p=new LauncherPreferences{
+            ConsoleMode=tier>=3?"series-x":"series-s",
+            Resolution=tier<3||MonitorHeight>0&&MonitorHeight<1440?"1080to1440":
+                tier==4&&(MonitorHeight==0||MonitorHeight>=2160)?"4k":"1440",
+            Dlss=rtx==0?"off":tier==0?"ultraperformance":tier==1?"performance":tier==4?"dlaa":"quality",
+            FrameType=rtx==0?"native":"auto",
+            FrameCount=rtx>=4&&HagsEnabled&&tier>=2?2:0,
+            Fps="1000",
+            AutoGraphics=true
+        };
+        // Send individual rows so the upstream named preset cannot override e.g. the 360P scene.
+        p.DarnerRigRows["DARNER_MENU_PRESET"]="custom";
+        p.DarnerRigRows["DARNER_MENU_RT"]="off";
+        p.DarnerRigRows["DARNER_TEXTURE_QUALITY"]=tier==0?"low":tier<=2?"half":"";
+        p.DarnerRigRows["DARNER_AMBIENT"]=tier==0?"":"0.8";
+        p.DarnerRigRows["DARNER_AMBIENT_SPECULAR"]=tier==0?"":"1";
+        p.DarnerRigRows["DARNER_AMBIENT_AIR"]=tier==0?"":"1";
+        p.DarnerRigRows["DARNER_PAINTED_EVERY"]=tier==4?"4":"";
         return p;
     }
     internal LauncherPreferences Preset(int kind){
         var p=Recommend();p.AutoGraphics=false;
-        var a=Gpu;
-        if(a!=null&&!a.Integrated&&a.Dlss){
-            if(kind==0){p.ConsoleMode="series-s";p.Dlss="performance";}
-            else if(kind==2&&CanTry2K){
-                p.ConsoleMode="series-x";p.Resolution="1440";p.Dlss=a.HasVram(16)?"quality":"balanced";
-                if(Dedicated4K||(a.RtxTier>=80&&a.HighTier&&a.HasVram(16)&&SharedBoostReady&&a.LocalRoom>=12*GB)){p.Resolution="4k";p.Dlss="balanced";}
-            }
-        }
-        if(a!=null&&a.AmdDiscrete&&kind==0)p.ConsoleMode="series-s";
+        if(kind==0){
+            p.ConsoleMode="series-s";p.FrameCount=0;
+            if(RtxSeries!=0&&p.Dlss!="ultraperformance")p.Dlss="performance";
+            p.DarnerRigRows["DARNER_TEXTURE_QUALITY"]="low";
+            p.DarnerRigRows["DARNER_PAINTED_EVERY"]="";
+        }else if(kind==2&&RtxSeries!=0)p.Dlss=p.ConsoleMode=="series-x"?"dlaa":"quality";
         return p;
     }
+    internal static HardwareProfile TestDesktop(){
+        return new HardwareProfile{Gpu=new GraphicsAdapter{Name="NVIDIA GeForce RTX 4080",Vendor=0x10de,MemoryKnown=true,
+            Dedicated=16*GB,LocalBudgetKnown=true,LocalBudget=14000*MiB},Ram=32*GB,MonitorHeight=1600,MonitorHz=165,HagsEnabled=true};
+    }
     internal static bool Test(){
-        var i=new GraphicsAdapter{Name="AMD Radeon(TM) 880M Graphics",Vendor=0x1002,Integrated=true,MemoryKnown=true,Dedicated=512*1024*1024};
-        var n=new GraphicsAdapter{Name="NVIDIA GeForce RTX 4070 Laptop GPU",Vendor=0x10de,MemoryKnown=true,Dedicated=8*GB,Shared=16*GB,LocalBudgetKnown=true,LocalBudget=7*GB,SharedBudgetKnown=true,SharedBudget=15*GB};
-        var h=new HardwareProfile{Ram=32*GB,AvailableRam=20*GB,Gpu=Choose(new[]{i,n})};
-        var p=h.Recommend();if(h.Gpu!=n||p.ConsoleMode!="series-x"||p.Dlss!="performance"||p.FrameType!="dlss"||p.FrameCount!=2)return false;
-        h.Gpu=new GraphicsAdapter{Name="NVIDIA GeForce RTX 4070 Laptop GPU",Vendor=0x10de,MemoryKnown=true,Dedicated=8*GB-220*1024*1024,Shared=16*GB,LocalBudgetKnown=true,LocalBudget=7*GB,SharedBudgetKnown=true,SharedBudget=15*GB};p=h.Recommend();
-        if(!h.Gpu.HasVram(8)||p.ConsoleMode!="series-x"||p.Dlss!="performance"||p.FrameType!="dlss"||p.FrameCount!=2)return false;
-        p=h.Preset(0);if(p.ConsoleMode!="series-s"||p.Dlss!="performance"||p.FrameCount!=2)return false;
-        p=h.Preset(2);if(p.ConsoleMode!="series-x"||p.Dlss!="balanced"||p.FrameCount!=2)return false;
-        h.Gpu=new GraphicsAdapter{Name="NVIDIA GeForce RTX 3070 Laptop GPU",Vendor=0x10de,MemoryKnown=true,Dedicated=8*GB,Shared=16*GB,LocalBudgetKnown=true,LocalBudget=7*GB,SharedBudgetKnown=true,SharedBudget=15*GB};p=h.Recommend();if(p.ConsoleMode!="series-x"||p.Dlss!="performance"||p.FrameType!="fsr"||p.FrameCount!=2)return false;
-        h.Gpu=new GraphicsAdapter{Name="NVIDIA GeForce RTX 4060 Laptop GPU",Vendor=0x10de,MemoryKnown=true,Dedicated=8*GB,Shared=16*GB,LocalBudgetKnown=true,LocalBudget=7*GB,SharedBudgetKnown=true,SharedBudget=15*GB};p=h.Recommend();if(p.ConsoleMode!="series-x"||p.Dlss!="performance"||p.FrameType!="dlss"||p.FrameCount!=2)return false;
-        h.Gpu.SharedBudgetKnown=false;p=h.Recommend();if(p.ConsoleMode!="series-s"||h.Preset(2).ConsoleMode!="series-s")return false;
-        h.Gpu.SharedBudgetKnown=true;h.Gpu.SharedBudget=4*GB;if(h.Recommend().ConsoleMode!="series-s")return false;
-        h.Gpu.SharedBudget=15*GB;h.Gpu.LocalBudget=5*GB;if(h.Recommend().ConsoleMode!="series-s")return false;
-        h.Gpu.LocalBudget=7*GB;h.AvailableRam=8*GB;if(h.Recommend().ConsoleMode!="series-s")return false;
-        h.AvailableRam=20*GB;
-        h.Gpu=n;n.Shared=0;if(h.Recommend().ConsoleMode!="series-s"||h.Preset(2).ConsoleMode!="series-s")return false;n.Shared=16*GB;
-        h.Gpu=new GraphicsAdapter{Name="NVIDIA GeForce RTX 4090",Vendor=0x10de,MemoryKnown=true,Dedicated=24*GB,LocalBudgetKnown=true,LocalBudget=20*GB};if(h.Recommend().Resolution!="4k"||h.Preset(2).Resolution!="4k")return false;
-        h.Gpu=new GraphicsAdapter{Name="NVIDIA GeForce RTX 4080",Vendor=0x10de,MemoryKnown=true,Dedicated=16*GB,Shared=16*GB,LocalBudgetKnown=true,LocalBudget=14*GB,SharedBudgetKnown=true,SharedBudget=15*GB};if(h.Recommend().Resolution!="1440"||h.Preset(2).Resolution!="4k")return false;
-        h.Gpu=new GraphicsAdapter{Name="NVIDIA GeForce RTX 4050 Laptop GPU",Vendor=0x10de,MemoryKnown=true,Dedicated=6*GB};p=h.Recommend();if(h.Gpu.HasVram(8)||p.FrameCount!=0||p.Dlss!="performance")return false;
-        h.Gpu=i;p=h.Recommend();if(p.Dlss!="off"||p.FrameCount!=0||p.ConsoleMode!="series-s")return false;
-        h.Gpu=new GraphicsAdapter{Name="NVIDIA GeForce RTX 3060",Vendor=0x10de,MemoryKnown=true,Dedicated=12*GB};p=h.Recommend();if(p.ConsoleMode!="series-s"||p.Dlss!="balanced"||p.FrameType!="fsr"||p.FrameCount!=2)return false;
-        h.Gpu=new GraphicsAdapter{Name="NVIDIA GeForce RTX 4070",Vendor=0x10de,MemoryKnown=true,Dedicated=12*GB-4*1024*1024};p=h.Recommend();if(p.ConsoleMode!="series-x"||p.Dlss!="balanced"||p.FrameCount!=2)return false;
-        h.Gpu=new GraphicsAdapter{Name="NVIDIA RTX A4000",Vendor=0x10de,MemoryKnown=true,Dedicated=16*GB};p=h.Recommend();if(p.ConsoleMode!="series-s"||p.FrameCount!=0)return false;
-        h.Gpu=new GraphicsAdapter{Name="NVIDIA GeForce RTX 4060 Laptop GPU",Vendor=0x10de,MemoryKnown=false};p=h.Recommend();if(p.ConsoleMode!="series-s"||p.Dlss!="performance"||p.FrameCount!=0)return false;
-        h.Gpu=new GraphicsAdapter{Name="AMD Radeon RX 7900 XTX",Vendor=0x1002,MemoryKnown=true,Dedicated=24*GB};p=h.Recommend();if(p.Dlss!="off"||p.FrameCount!=0||p.ConsoleMode!="series-x")return false;
-        h.Gpu=new GraphicsAdapter{Name="AMD Radeon RX 6600",Vendor=0x1002,MemoryKnown=true,Dedicated=8*GB};p=h.Recommend();if(p.Dlss!="off"||p.FrameCount!=0||p.ConsoleMode!="series-s")return false;
-        h.Gpu=n;h.Ram=16*GB;p=h.Recommend();return p.ConsoleMode=="series-s"&&p.FrameCount==0&&p.Dlss=="performance";
+        var h=TestDesktop();
+        var reference=h.Gpu;
+        var budgets=new ulong[]{0,5499,5500,8999,9000,13999,14000,19999,20000};
+        var tiers=new[]{0,0,1,1,2,2,3,3,4};
+        for(int i=0;i<budgets.Length;i++){reference.LocalBudget=budgets[i]*MiB;if(h.GraphicsTier()!=tiers[i])return false;}
+        var p=h.Recommend();
+        if(p.Resolution!="1440"||p.Dlss!="dlaa"||p.FrameCount!=2||p.Fps!="1000")return false;
+        h.MonitorHeight=2160;if(h.Recommend().Resolution!="4k")return false;
+        h.MonitorHeight=1080;h.MonitorHz=60;h.HagsEnabled=false;p=h.Recommend();
+        if(p.Resolution!="1080to1440"||p.Fps!="1000"||p.FrameCount!=0)return false;
+        h.HagsEnabled=true;h.Ram=16896*MiB;p=h.Recommend();
+        if(p.ConsoleMode!="series-s"||p.FrameCount!=0||p.Dlss!="performance")return false;
+        h.Ram=32*GB;reference.Name="NVIDIA GeForce RTX 4070 Laptop GPU";if(h.GraphicsTier()!=1||h.Recommend().FrameCount!=0)return false;
+        reference.Name="NVIDIA RTX A4000";if(h.GraphicsTier()!=2||h.Recommend().Dlss!="quality"||h.Recommend().FrameCount!=0)return false;
+        reference.Name="NVIDIA RTX(TM) 4070";reference.LocalBudgetKnown=false;
+        reference.Dedicated=8*GB;if(h.GraphicsTier()!=1||h.BudgetMiB!=7643)return false;
+        reference.LocalBudgetKnown=true;reference.LocalBudget=5499*MiB;p=h.Recommend();
+        if(p.Dlss!="ultraperformance"||p.DarnerRigRows["DARNER_TEXTURE_QUALITY"]!="low")return false;
+        var amd=new GraphicsAdapter{Name="AMD Radeon(TM) 880M Graphics",Vendor=0x1002,Integrated=true,MemoryKnown=true,Dedicated=512*MiB,LocalBudgetKnown=true,LocalBudget=15*GB};
+        if(Choose(new[]{amd,reference})!=reference)return false;
+        h.Gpu=amd;p=h.Recommend();
+        if(h.GraphicsTier()!=2||p.FrameType!="native"||p.Dlss!="off"||p.FrameCount!=0||p.SeriesSOutput!="1080"||
+            p.DarnerRigRows["DARNER_TEXTURE_QUALITY"]!="half"||p.DarnerRigRows["DARNER_MENU_RT"]!="off")return false;
+        h.Gpu=null;return h.Recommend().ConsoleMode=="series-s"&&h.Recommend().FrameType=="native";
     }
 }

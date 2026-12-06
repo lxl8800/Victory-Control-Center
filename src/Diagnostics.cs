@@ -60,19 +60,25 @@ sealed class GraphicsFiles {
         if(selected==null)selected=dirs.FirstOrDefault(d=>System.IO.Directory.Exists(d))??dirs.FirstOrDefault()??"";
         return new GraphicsFiles{Name=name,Directory=selected,Missing=required.Where(f=>String.IsNullOrEmpty(selected)||!File.Exists(Path.Combine(selected,f))).ToArray()};
     }
-    internal static bool[] Requirements(LauncherPreferences p,HardwareProfile hw){
+    internal static bool[] Requirements(LauncherPreferences p,HardwareProfile hw,bool currentDarner=false){
         var gpu=hw==null?null:hw.Gpu;
-        return new[]{p.Dlss!="off",(p.FrameCount>0&&(p.FrameType=="fsr"||p.FrameType=="auto"&&(gpu==null||gpu.RtxSeries<4)))||p.FrameType=="fsr4"};
+        bool pcFsr=DarnerOptions.PcFsr(p.FrameType,hw,currentDarner);
+        return new[]{!pcFsr&&p.Dlss!="off",pcFsr||p.FrameCount>0&&(p.FrameType=="fsr"||p.FrameType=="auto"&&(gpu==null||gpu.RtxSeries<4))};
     }
-    internal static GraphicsFiles[] Detect(string cwd,LauncherPreferences p,HardwareProfile hw,bool darner){
+    internal static GraphicsFiles[] Detect(string cwd,LauncherPreferences p,HardwareProfile hw,bool darner,bool currentDarner=false){
         string here=AppDomain.CurrentDomain.BaseDirectory;
         string stream=Program.LayerVariable(darner,"STREAMLINE_DIR"),fsr=Program.LayerVariable(darner,"FIDELITYFX_DIR");
         string home=Program.DataHome(darner,cwd);
+        const string upscaler="amd_fidelityfx_upscaler_dx12.dll";
+        bool pcFsr=currentDarner&&DarnerOptions.PcFsr(p.FrameType,hw,true);
+        var fsrFiles=new List<string>();
+        if(pcFsr)fsrFiles.Add(upscaler);
+        if(!pcFsr||p.FrameCount>0)fsrFiles.AddRange(new[]{"amd_fidelityfx_loader_dx12.dll","amd_fidelityfx_framegeneration_dx12.dll"});
         var files=new[]{
             Check("NVIDIA DLSS / Streamline",new[]{ResolveDir(stream,cwd),Path.Combine(home,"nvidia-sdk","Streamline","bin","x64"),Path.Combine(here,"nvidia-sdk","Streamline","bin","x64"),here},new[]{"sl.interposer.dll","sl.common.dll","sl.dlss.dll","sl.dlss_g.dll","sl.reflex.dll","sl.pcl.dll","nvngx_dlss.dll","nvngx_dlssg.dll"},"sl.interposer.dll"),
-            Check("AMD FSR 3",new[]{ResolveDir(fsr,cwd),Path.Combine(home,"amd-fidelityfx"),Path.Combine(here,"fidelityfx"),Path.Combine(here,"amd-sdk","FidelityFX","bin"),here},new[]{"amd_fidelityfx_loader_dx12.dll","amd_fidelityfx_framegeneration_dx12.dll"},null)
+            Check(pcFsr?"AMD FSR 4 / 3.1":"AMD FSR 3",new[]{ResolveDir(fsr,cwd),Path.Combine(home,"amd-fidelityfx"),Path.Combine(here,"fidelityfx"),Path.Combine(here,"amd-sdk","FidelityFX","bin"),here},fsrFiles.ToArray(),pcFsr?upscaler:null)
         };
-        var required=Requirements(p,hw);
+        var required=Requirements(p,hw,currentDarner);
         for(int i=0;i<files.Length;i++)files[i].Required=required[i];
         return files;
     }
@@ -140,7 +146,7 @@ sealed class EnvironmentReport {
         string cwd=CacheLocation.WorkingDirectory(game),here=AppDomain.CurrentDomain.BaseDirectory;
         list.Add(new DiagnosticItem("Windows / CPU",Environment.Is64BitOperatingSystem?"已识别":"风险",(Environment.Is64BitOperatingSystem?"64 位":"32 位")+" · "+(hw.Cpu??"未知")+"\n"+WindowsVersion()));
         list.Add(new DiagnosticItem("显卡与驱动",hw.Gpu==null?"未知":hw.Gpu.Integrated?"注意":"已识别",hw.Footer+"\n"+Drivers()));
-        list.Add(new DiagnosticItem("共享 GPU 内存预算",hw.SharedBoostReady?"条件满足":"参考",hw.MemoryBudgetDetails));
+        list.Add(new DiagnosticItem("共享 GPU 内存预算","参考",hw.MemoryBudgetDetails));
         var commit=CommitInfo.Read();list.Add(new DiagnosticItem("物理内存 / 提交内存",commit.Level,commit.Advice));
         list.Add(PageFile());
         list.Add(new DiagnosticItem("GPU 硬件加速调度","参考",Hags()));
@@ -149,9 +155,9 @@ sealed class EnvironmentReport {
         list.Add(new DiagnosticItem("游戏主程序",File.Exists(exe)?"已发现":"注意",File.Exists(exe)?exe+"\n仅检查主程序是否存在，不代表全部游戏资源完整。":"未选择有效游戏目录或主程序不存在。"));
         var loc=CacheLocation.Resolve(cwd,binary);
         list.Add(new DiagnosticItem("缓存目录与剩余磁盘",loc.Known?"已识别":"未知",loc.Known?loc.Root+"\n"+Disk(loc.Root):loc.Error));
-        var components=GraphicsFiles.Detect(cwd,settings??hw.Recommend(),hw,binary.Darner);var dlss=components[0];var amd=components[1];
+        var components=GraphicsFiles.Detect(cwd,settings??hw.Recommend(),hw,binary.Darner,binary.HasDarnerOptions);var dlss=components[0];var amd=components[1];
         list.Add(dlss.Item("\n当前设置使用 DLSS 超分或相关插帧功能；实际支持请运行 DLSS 检测。"));
-        list.Add(amd.Item("\n普通 FSR 3 插帧须搭配 DLSS 超分，适用于 RTX 20/30 等显卡。PC FSR 实验路径不同，仍沿用启动前组件检查，存在文件不代表可用。"));
+        list.Add(amd.Item("\n普通 FSR 3 插帧依赖 DLSS；AMD FSR 4 / 3.1 使用自己的超分组件。存在文件不代表可运行。"));
         string d3d=Path.Combine(here,"D3D12","D3D12Core.dll");
         list.Add(new DiagnosticItem("D3D12 Agility SDK",File.Exists(d3d)?"已发现":"按需",""+d3d+"\nWindows 11 未安装此额外组件不一定异常；上游按需下载。"));
         return report;
@@ -222,7 +228,7 @@ sealed class DiagnosticWindow:Window {
         panel.Children.Add(UiStyle.Text("按需下载 / 检测（调用上游原生命令）",14,"#ECEEF2"));
         var desc=UiStyle.Text("按当前画质判断所需组件；未使用的组件无需安装。可手动按需下载，联网前会确认。DLSS 检测不启动游戏。",12,"#A0A7B2");desc.Margin=new Thickness(0,6,0,9);panel.Children.Add(desc);
         var buttons=new WrapPanel();panel.Children.Add(buttons);
-        foreach(var p in new[]{new[]{"下载 DLSS","get-dlss"},new[]{"下载 FSR 3","get-fsr"},new[]{"下载 D3D12","get-d3d12"},new[]{"检测 DLSS","upscaler-check"}}){string cmd=p[1];var b=Btn(p[0],delegate{Task(cmd);});buttons.Children.Add(b);componentButtons.Add(b);}
+        foreach(var p in new[]{new[]{"下载 DLSS","get-dlss"},new[]{"下载 AMD FSR","get-fsr"},new[]{"下载 D3D12","get-d3d12"},new[]{"检测 DLSS","upscaler-check"}}){string cmd=p[1];var b=Btn(p[0],delegate{Task(cmd);});buttons.Children.Add(b);componentButtons.Add(b);}
         items=new StackPanel();body.Children.Add(items);
         var diag=new TabItem{Header="闪退日志分析",Style=tabStyle};tabs.Items.Add(diag);
         var ds=new ScrollViewer{VerticalScrollBarVisibility=ScrollBarVisibility.Auto};diag.Content=ds;var db=new StackPanel{Margin=new Thickness(10)};ds.Content=db;

@@ -2,7 +2,7 @@
 
 **Victory 可视化控制中心** · Windows 原生轻量图形界面
 
-VCC 是面向社区 [Darner（原 VIctory-NVIDIA）](https://codefloe.com/TrustNo1/Darner) 兼容层的独立可视化设置与运行管理工具，使用 C# / WPF。
+VCC 是面向社区 [Darner（原 VIctory-NVIDIA）](https://git.gtahub.st/TrustNo1/Darner/releases) 和 [Larp](https://github.com/gamingwithhomie/larp) 的独立可视化设置与运行管理工具，使用 C# / WPF。
 
 **[视频演示（哔哩哔哩）](https://www.bilibili.com/video/BV1s61XzRENf)** · **[项目主页](https://github.com/lxl8800/Victory-Control-Center)** · **[下载与版本更新](https://github.com/lxl8800/Victory-Control-Center/releases/latest)**
 
@@ -10,9 +10,11 @@ VCC 是面向社区 [Darner（原 VIctory-NVIDIA）](https://codefloe.com/TrustN
 
 - 按当前画质判断图形组件需求，未使用的图形组件显示“无需安装”，不作缺失警告。
 
-- 综合显卡型号、专用显存、共享 GPU 内存容量和 DXGI 预算、可用系统内存，提供偏保守的流畅、平衡及画质预设。共享条件充足时可适当升档或手动尝试更高画质；详细对照见《使用说明.txt》。
+- 打开 VCC 时用 Windows 数据检测显卡、DXGI 显存预算、物理内存、主屏和 GPU 硬件调度，按 [Darner F1 推荐规则](https://git.gtahub.st/TrustNo1/Darner/releases/tag/v2026.12.03.01) 生成画质建议。推荐无需安装兼容层或联网，手动设置会保留。
+- 支持配置新版 Darner 的简体中文（默认）、Series S 1440P / 4K、HDR10、NIS / AMD CAS 锐化、AMD FSR 自动回退、PlayStation 按键提示和 DualSense 自适应扳机。
 - 独立更新 VCC 自身程序：从可信项目 GitHub Releases 校验并下载 EXE，保留现有设置和所有运行组件。
-- 从 CodeFloe 查询 Darner 正式版、更新说明和 SHA-256。有官方附件的版本可校验安装并保留一份回退；无附件时可打开官方发布页按说明下载。旧版 `victory.exe` 仍可使用。
+- 从 GTA HUB 查询 Darner 正式版、更新说明和 SHA-256。有官方附件的版本可校验安装并保留一份回退；无附件时可打开官方发布页按说明下载。旧版 `victory.exe` 仍可使用。
+- 画质选项不可用时，在参数下方说明原因和解锁方法。
 - 查询当前可信兼容层的帮助信息，检查可用参数和命令；不支持的组合不会直接启动。
 - 游戏路径及画质独立保存；配置校验、损坏保护、备份、导入和导出。
 - 支持本地 DLSS / FidelityFX 组件检测与上游按需下载。
@@ -24,12 +26,19 @@ VCC 是面向社区 [Darner（原 VIctory-NVIDIA）](https://codefloe.com/TrustN
 
 ## 使用
 
-1. 从 [Releases](https://github.com/lxl8800/Victory-Control-Center/releases) 下载 `Victory-Control-Center-v版本-win-x64.zip`，解压即可运行，无须编译。仅更新程序时可直接下载 `GTA6Launcher.exe`。
+1. 从 [GitHub Releases](https://github.com/lxl8800/Victory-Control-Center/releases) 下载 `GTA6Launcher.exe`；想同时取得使用说明可下载 Windows x64 ZIP。两个附件里的启动器相同。
 2. 双击 `GTA6Launcher.exe`，点击“更新兼容层”查看 Darner 正式版。如果上游未上传 EXE，点击“打开官方发布页”，按上游说明获取 `darner.exe`，核对 SHA-256 后放在 VCC 同目录。若从 VCC 安装官方附件，旧可执行文件会移入回退目录。查询失败时，可以粘贴新的仓库或发布页地址并重新查询，成功后保存地址。
 3. 选择自行合法取得的完整游戏目录，使用本机推荐画质；按需下载图形组件和预编译。
-4. 点击启动。详细操作见 [使用说明.txt](使用说明.txt)。
+4. 点击「启动游戏」。条件不满足时会说明原因，例如目录错误、缺少兼容层或已有任务在运行。详细操作见 [使用说明.txt](使用说明.txt)。
 
-手动替换兼容层时先退出游戏和编译任务。VCC 使用独立配置并在更新后重新检测参数。首次安装 Darner 时会迁移旧设置、存档和着色器缓存，并移除旧默认目录。AMD PC FSR 是实验路径，普通 FSR 3 插帧在当前参考版本依赖 DLSS。
+**更新 VCC**只需从 GitHub Releases 取得新版本的 `GTA6Launcher.exe`。退出游戏、预编译和托盘里的 VCC 后，在原目录替换同名 EXE。现有兼容层、配置、缓存和存档继续沿用，存档共享功能也随新版 EXE 生效。GitHub 源码更新后，需要构建并发布新的 EXE 才能通过 Releases 下载。
+
+使用 Larp 时，在首页「兼容层」选 Larp，并将 [v1.1.6 Windows NVIDIA 完整包](https://github.com/gamingwithhomie/larp/releases/tag/v1.1.6) 解压到 VCC 同目录的 `Larp` 文件夹，确认 `GTA6Launcher.exe` 旁边有 `Larp\bin\larp.exe`。游戏目录沿用 VCC 首页的路径。VCC 画质页可设置主机模式、分辨率、超分、插帧、纹理和帧率上限；标有「游戏配置」的档位来自 Larp 的 F10 设定。Larp 在自己的 `Larp\cache` 和 `Larp\data` 下保存数据，启动日志在 VCC「运行任务」查看。 切换或启动 Larp 时，VCC 会尝试与可信 Darner 共用同一游戏的 saves 和 storage；如遇独立存档会保留数据并提示。两边画质和缓存各自保存在原目录。Larp 暂不支持全量预编译，启动会预热已知管线。进游戏跑过常玩的区域后，遇到的管线会逐步补编并缓存。
+
+- **Darner** 适合想通过 VCC 按硬件推荐画质、切换光追和单独预编译着色器的玩家。
+- **Larp** 将部分编译好的管线缓存到磁盘，并可释放对应的内存对象。系统内存只有 16 GB 时可以优先尝试 Series S，实际表现随显存、场景和画质变化。对比时请用相同输出分辨率和超分档位，并记录光追和插帧状态。[Larp 内存优化说明](https://github.com/gamingwithhomie/larp/blob/v1.1.6/docs/faq.md)
+
+手动替换兼容层时先退出游戏和编译任务。VCC 使用独立配置并在更新后重新检测参数。Darner 自身处理着色器缓存迁移、存档保护和渲染修复。VCC 的手动缓存迁移保留原文件。支持的 AMD 显卡可在「图形 / 插帧技术」选择「自动」尝试 FSR 4，运行时由 Darner 回退到 FSR 3.1。
 
 ## 源码构建
 
@@ -48,7 +57,7 @@ powershell.exe -NoProfile -File .\src\Test.ps1
 powershell.exe -NoProfile -File .\src\Publish.ps1 -OutputDirectory "$env:TEMP\VCC-Releases" -Repository "lxl8800/Victory-Control-Center"
 ```
 
-发布标签须与程序版本一致，例如 `v4.1.27.0`。上传独立 `GTA6Launcher.exe`、已编译的 Windows x64 ZIP 及各自的 SHA-256 校验文件，发布说明写入脚本输出的 `SHA-256 of GTA6Launcher.exe: ...`。ZIP 包含 EXE、README 和使用说明，不包含游戏、第三方组件或本机设置。源码可从 GitHub 直接获取，无须维护另一份源码包。构建自动读取 GitHub Actions 仓库或本地 GitHub origin，默认预置 `lxl8800/Victory-Control-Center`，也可指定 `-Repository`。顶部「查看项目更新」打开 Releases；「版本与文件」可查看项目主页或检查并更新 VCC。更新仅替换 EXE，保留设置与第三方组件。若仓库为私有，需有访问权限才能通过浏览器下载；匿名 API 更新需公开可访问的 Releases。
+发布标签须与程序版本一致，例如 `v4.1.32.0`。上传独立 `GTA6Launcher.exe`、已编译的 Windows x64 ZIP 及各自的 SHA-256 校验文件，发布说明写入脚本输出的 `SHA-256 of GTA6Launcher.exe: ...`。ZIP 包含 EXE、README 和使用说明，不包含游戏、第三方组件或本机设置。源码可从 GitHub 直接获取，无须维护另一份源码包。构建自动读取 GitHub Actions 仓库或本地 GitHub origin，默认预置 `lxl8800/Victory-Control-Center`，也可指定 `-Repository`。顶部「查看项目更新」打开 Releases；「版本与文件」可查看项目主页或检查并更新 VCC。更新仅替换 EXE，保留设置与第三方组件。若仓库为私有，需有访问权限才能通过浏览器下载；匿名 API 更新需公开可访问的 Releases。
 
 ## 项目结构
 

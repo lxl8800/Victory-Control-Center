@@ -23,7 +23,7 @@ sealed class RuntimeProcess {
     public override string ToString(){return Kind+"  ·  PID "+Id+"  ·  "+Name;}
     internal static List<RuntimeProcess> Snapshot(bool details){
         var list=new List<RuntimeProcess>();
-        foreach(string name in new[]{"darner","victory","game_scarlett_master"}){
+        foreach(string name in new[]{"darner","victory","larp","game_scarlett_master"}){
             foreach(var p in Process.GetProcessesByName(name)){
                 using(p){
                     try{
@@ -38,7 +38,7 @@ sealed class RuntimeProcess {
         }
         if(details&&list.Count>0){
             try{
-                using(var query=new ManagementObjectSearcher("SELECT ProcessId,ParentProcessId,ExecutablePath,CommandLine FROM Win32_Process WHERE Name='darner.exe' OR Name='victory.exe' OR Name='game_scarlett_master.exe'"))
+                using(var query=new ManagementObjectSearcher("SELECT ProcessId,ParentProcessId,ExecutablePath,CommandLine FROM Win32_Process WHERE Name='darner.exe' OR Name='victory.exe' OR Name='larp.exe' OR Name='game_scarlett_master.exe'"))
                 using(var rows=query.Get()){
                     foreach(ManagementObject row in rows)using(row){
                         var x=list.Find(y=>y.Id==Convert.ToInt32(row["ProcessId"]));if(x==null)continue;
@@ -46,7 +46,7 @@ sealed class RuntimeProcess {
                         if(!String.IsNullOrEmpty(Convert.ToString(row["ExecutablePath"])))x.Path=Convert.ToString(row["ExecutablePath"]);
                         var m=Regex.Match(x.Command,@"^(?:""[^""]+""|.*?\.exe)\s+([^\s]+)",RegexOptions.IgnoreCase);
                         if(m.Success){switch(m.Groups[1].Value.ToLowerInvariant()){
-                            case "play":x.Kind="游戏 / 启动任务";break;
+                             case "run":case "play":x.Kind="游戏 / 启动任务";break;
                             case "preload":case "shaders":case "warm":case "translate":x.Kind="着色器预编译";break;
                             case "clear-shaders":x.Kind="清理着色器";break;
                             case "get-dlss":case "get-fsr":case "get-d3d12":x.Kind="下载图形组件";break;
@@ -195,6 +195,7 @@ sealed class RuntimeManager {
     internal TimeSpan Elapsed{get{return started==DateTime.MinValue?TimeSpan.Zero:(active?DateTime.Now:ended)-started;}}
     DateTime ended;
     internal void RefreshProcesses(){
+        if(testMode)return;
         var now=RuntimeProcess.Snapshot(false);
         string key=String.Join(",",now.Select(x=>x.Id+":"+x.Started).OrderBy(x=>x).ToArray());
         if(key!=processKey){
@@ -218,13 +219,19 @@ sealed class RuntimeManager {
         }
         StartCore(executable,task,args,cwd,redirect,redirect&&args.StartsWith("play ",StringComparison.Ordinal),launchWhenDone,onCompleted,current.Darner);
     }
+    internal void StartLarp(string gameFile,string console,LarpGraphicsOptions graphics){
+        string problem=LarpLayer.Inspect();
+        if(problem!="")throw new InvalidOperationException(problem);
+        var start=LarpLayer.StartInfo(gameFile,console,LarpLayer.Root,graphics);
+        StartCore(start.FileName,"Larp · 游戏 / 启动任务",start.Arguments,start.WorkingDirectory,true,false,null,null,false,start);
+    }
 #if VCC_PAGE_TESTS
     internal void StartTestConsole(){
         if(!testMode||String.IsNullOrEmpty(Program.TestState))throw new InvalidOperationException("Isolated test state required");
         StartCore(Path.Combine(Environment.SystemDirectory,"cmd.exe"),"游戏 / 启动任务","/d /v:on /c \"<nul set /p =Input? & set /p answer= & echo RECEIVED=!answer! & echo STDERR 1>&2 & exit /b 0\"",Program.TestState,true,true,null,null);
     }
 #endif
-    void StartCore(string executable,string task,string args,string cwd,bool redirect,bool gameConsole,Action launchWhenDone,Action<int,bool,CompileProgress> onCompleted,bool darner=false){
+    void StartCore(string executable,string task,string args,string cwd,bool redirect,bool gameConsole,Action launchWhenDone,Action<int,bool,CompileProgress> onCompleted,bool darner=false,ProcessStartInfo layerStart=null){
         RefreshProcesses();if(IsBusy||IsUpdating)throw new InvalidOperationException("检测到运行中的任务，请先查看任务管理。");
         Directory.CreateDirectory(LogDirectory);
         lastLog=Path.Combine(LogDirectory,"task-"+DateTime.Now.ToString("yyyyMMdd-HHmmss-fff")+"-"+Guid.NewGuid().ToString("N").Substring(0,6)+".log");
@@ -232,8 +239,8 @@ sealed class RuntimeManager {
         lock(logLock){progress=new CompileProgress();writer=new StreamWriter(new FileStream(lastLog,FileMode.CreateNew,FileAccess.Write,FileShare.ReadWrite),Program.UTF8){AutoFlush=true};}
         LogRetention.Prune(LogDirectory,false,lastLog);
         WriteLine("[启动器] "+task+" · "+DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")+"\n"+executable+" "+args);
-        var info=new ProcessStartInfo(executable,args){WorkingDirectory=cwd,UseShellExecute=!redirect,CreateNoWindow=redirect,RedirectStandardOutput=redirect,RedirectStandardError=redirect};
-        Program.ConfigureLayer(info,darner);
+        var info=layerStart??new ProcessStartInfo(executable,args){WorkingDirectory=cwd,UseShellExecute=!redirect,CreateNoWindow=redirect,RedirectStandardOutput=redirect,RedirectStandardError=redirect};
+        if(layerStart==null)Program.ConfigureLayer(info,darner);
         if(darner){
             // Darner otherwise removes translator-dependent cache files on play and preload.
             info.EnvironmentVariables["DARNER_KEEP_OLD_SHADERS"]="1";
@@ -244,7 +251,7 @@ sealed class RuntimeManager {
         if(redirect&&!gameConsole){p.OutputDataReceived+=delegate(object s,DataReceivedEventArgs e){if(e.Data!=null)WriteLine(e.Data);};p.ErrorDataReceived+=delegate(object s,DataReceivedEventArgs e){if(e.Data!=null)WriteLine(e.Data);};}
         Thread stdout=null,stderr=null;
         try{
-            if(!p.Start())throw new InvalidOperationException("无法启动 VIctory。");
+            if(!p.Start())throw new InvalidOperationException("无法启动所选兼容层。");
             owned=p;ownedId=p.Id;active=true;WriteLine("[启动器] PID "+ownedId);
             if(gameConsole){stdout=new Thread(delegate(){PumpConsole(p.StandardOutput);}){IsBackground=true};stderr=new Thread(delegate(){PumpConsole(p.StandardError);}){IsBackground=true};stdout.Start();stderr.Start();if(!testMode)try{PerformanceTelemetry.Start(p.Id,p.StartTime.ToUniversalTime(),Path.Combine(Program.DataHome(darner,cwd),"logs"),LogDirectory);}catch{}}
             else if(redirect){p.BeginOutputReadLine();p.BeginErrorReadLine();}
@@ -285,7 +292,7 @@ sealed class RuntimeManager {
         if(!testMode){
             int session;using(var current=Process.GetCurrentProcess())session=current.SessionId;
             foreach(var t in RuntimeProcess.Snapshot(true)){
-                if(!SamePath(t.Path,Program.DarnerExe)&&!SamePath(t.Path,Program.LegacyExe)&&!SamePath(t.Path,gameFile))continue;
+                if(!SamePath(t.Path,Program.DarnerExe)&&!SamePath(t.Path,Program.LegacyExe)&&!SamePath(t.Path,LarpLayer.Executable)&&!SamePath(t.Path,gameFile))continue;
                 try{using(var p=Process.GetProcessById(t.Id)){if(p.SessionId!=session||p.HasExited)continue;}}
                 catch{continue;}
                 targets.Add(t);
@@ -322,6 +329,7 @@ sealed class RuntimeManager {
     }
     internal void Stop(RuntimeProcess target){
         if(stopping||target==null||!target.StillSame())return;
+        if(!CanStop(target))throw new InvalidOperationException("该 Larp 进程不在 VCC 管理的目录中，请在其游戏窗口正常退出。");
         if(ModernDialog.Show(owner,"将强制结束以下进程及其子进程，游戏未保存进度可能丢失；编译可能需要重新继续。\n\n"+target+"\n"+target.Path+"\n"+target.Command+"\n\n确认结束？","结束所选任务",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return;
         if(active)stopRequested=true;
         stopping=true;Refresh();
@@ -329,6 +337,10 @@ sealed class RuntimeManager {
         worker.DoWork+=delegate{target.StopTree();};
         worker.RunWorkerCompleted+=delegate(object s,RunWorkerCompletedEventArgs e){stopping=false;Refresh();if(e.Error!=null)ModernDialog.Show(owner,e.Error.Message,"结束失败",MessageBoxButton.OK,MessageBoxImage.Warning);};
         worker.RunWorkerAsync();
+    }
+    internal bool CanStop(RuntimeProcess target){
+        return !String.Equals(target.Name,"larp.exe",StringComparison.OrdinalIgnoreCase)||SamePath(target.Path,LarpLayer.Executable)||
+            (active&&owned!=null&&target.Id==ownedId);
     }
     internal static int Test(){
         if(!CompileProgress.Test())return 31;
@@ -413,7 +425,7 @@ sealed class TaskWindow:Window {
         actions.Children.Add(Btn(owner,"最小化",delegate{Hide();}));
         Closing+=delegate(object s,CancelEventArgs e){if(manager.OwnActive){e.Cancel=true;Hide();}};
     }
-    void Selection(){var x=targets.SelectedItem as RuntimeProcess;stop.IsEnabled=x!=null&&x.Started!=0&&!manager.Stopping&&!manager.IsUpdating;meta.Text=x==null?"当前没有可结束的进程。":(String.IsNullOrEmpty(x.Path)?"无法读取程序路径":x.Path)+(String.IsNullOrEmpty(x.Command)?"":"\n"+x.Command);}
+    void Selection(){var x=targets.SelectedItem as RuntimeProcess;stop.IsEnabled=x!=null&&x.Started!=0&&manager.CanStop(x)&&!manager.Stopping&&!manager.IsUpdating;meta.Text=x==null?"当前没有可结束的进程。":(String.IsNullOrEmpty(x.Path)?"无法读取程序路径":x.Path)+(String.IsNullOrEmpty(x.Command)?"":"\n"+x.Command);}
     internal void Refresh(){
         heading.Text=manager.Summary;var p=manager.Progress;
         if(manager.HasCompilation&&(manager.OwnActive||!manager.IsBusy)){

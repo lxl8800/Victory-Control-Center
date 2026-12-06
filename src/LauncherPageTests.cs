@@ -14,6 +14,16 @@ using System.Windows.Threading;
 sealed partial class LauncherWindow {
     static void Check(bool condition,string name){if(!condition)throw new InvalidOperationException(name);}
     void Click(string name){var b=Find<Button>(name);Check(b.IsEnabled,"Disabled: "+name);b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));}
+    void CheckLaunchNotice(string expected){
+        bool shown=false;
+        var close=window.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(delegate{
+            Window dialog=null;
+            foreach(Window candidate in Application.Current.Windows)
+                if(candidate!=window&&candidate.IsVisible&&candidate.Title=="Victory Control Center"){dialog=candidate;break;}
+            if(dialog!=null){shown=FindChild<TextBlock>(dialog,t=>t.Text.Contains(expected))!=null;dialog.Close();}
+        }));
+        Click("LaunchGame");close.Abort();Check(shown,"Launch explains: "+expected);
+    }
     static void Snapshot(FrameworkElement element,string file){
         element.UpdateLayout();
         var bmp=new RenderTargetBitmap((int)Math.Ceiling(element.ActualWidth),(int)Math.Ceiling(element.ActualHeight),96,96,PixelFormats.Pbgra32);
@@ -61,8 +71,44 @@ sealed partial class LauncherWindow {
             Snapshot(view,"page-"+pageNames[i]+".png");
             if(i>0){Click("NavHome");Click(shortcuts[i]);Check(Find<TextBlock>("PageTitle").Text==pageTitles[i],"Home shortcut "+i);}
         }
-        Click("NavHome");game.Text="";Check(!launch.IsEnabled&&!precompile.IsEnabled&&placeholder.Visibility==Visibility.Visible,"Missing game guard");
+        Click("NavHome");game.Text="";Check(!precompile.IsEnabled&&placeholder.Visibility==Visibility.Visible,"Missing game guard");
+        CheckLaunchNotice("尚未选择游戏目录");
+        game.Text=Path.Combine(root,"missing-game");CheckLaunchNotice("当前游戏目录不存在或无法访问");
+        game.Text=root;CheckLaunchNotice("找不到 "+Program.GameName);
         game.Text=fixture;Check(launch.IsEnabled&&precompile.IsEnabled&&placeholder.Visibility==Visibility.Collapsed,"Game directory state");
+        string layer=Program.Exe,parked=layer+".test-hold";
+        Check(RuntimeManager.SamePath(Path.GetDirectoryName(layer),Path.GetDirectoryName(root)),"Isolated layer fixture");
+        File.Move(layer,parked);
+        try{
+            CheckLaunchNotice("未找到 darner.exe");
+            File.WriteAllText(layer,"invalid layer fixture");CheckLaunchNotice("不是有效的 Windows x64 EXE");
+        }finally{File.Delete(layer);File.Move(parked,layer);RefreshBinary();}
+        var beforeSwitch=CapturePreferences();
+        Select(layerChoice,"larp");
+        Check(UsesLarp&&Find<FrameworkElement>("LarpGraphics").Visibility==Visibility.Visible&&
+            Find<FrameworkElement>("DarnerGraphics").Visibility==Visibility.Collapsed,"Larp has a separate graphics panel");
+        Check(!precompile.IsEnabled&&!Find<Button>("RollbackVersion").IsEnabled,"Darner-only actions are unavailable under Larp");
+        CheckLaunchNotice("Larp Windows NVIDIA 完整包");
+        window.UpdateLayout();Snapshot(view,"page-LarpHome.png");
+        Click("HomeGraphicsNav");window.UpdateLayout();Snapshot(view,"page-LarpGraphics.png");
+        Check(Convert.ToString(((ComboBoxItem)larpScale.Items[0]).Content).Contains("性能")&&
+            Convert.ToString(((ComboBoxItem)larpFrameLimit.Items[0]).Content).Contains("60 FPS"),
+            "Larp displays resolved graphics settings instead of a generic default");
+        Select(larpResolution,"2560x1440");Select(larpUpscaler,"off");Select(larpFrameMode,"dlss:2x");
+        Check(Find<TextBlock>("LarpGraphicsNotice").Visibility==Visibility.Visible,"Larp detects disabled upscaling with frame generation");
+        Select(larpUpscaler,"dlss");Select(larpFrameLimit,"40");
+        Check(Find<TextBlock>("LarpGraphicsNotice").Visibility==Visibility.Collapsed&&CapturePreferences().LarpGraphics.FrameLimit=="40",
+            "Larp graphics selections are captured");
+        Click("NavCache");
+        Check(Find<TextBlock>("CachePageDetail").Text.Contains("暂不支持全量预编译")&&precompile.Visibility==Visibility.Collapsed,
+            "Larp cache page explains incremental compilation");
+        Check(CapturePreferences().GameDirectory==beforeSwitch.GameDirectory&&
+            CapturePreferences().Dlss==beforeSwitch.Dlss,"Layer selection preserves the shared path and Darner graphics");
+        Select(layerChoice,"darner");
+        Check(!UsesLarp&&Find<FrameworkElement>("DarnerGraphics").Visibility==Visibility.Visible,"Switch back to Darner");
+        Check(CapturePreferences().LarpGraphics.Resolution=="2560x1440","Switching back keeps Larp graphics");
+        SetLarpGraphics(beforeSwitch.LarpGraphics);
+        Click("NavHome");
         Check(VideoDemoUrl=="https://www.bilibili.com/video/BV1s61XzRENf"&&Find<Button>("VideoDemo").IsEnabled,"Video demo URL");
         Click("ProjectUpdates");Check(testProjectUrl==VccUpdater.ProjectUrl(true),"Header project updates link");
         double savedWidth=window.Width;window.Width=window.MinWidth;window.UpdateLayout();
@@ -78,7 +124,7 @@ sealed partial class LauncherWindow {
         Check(bounds.Count==5&&Find<Button>("MagnetShare").IsEnabled,"Magnet entry is visible and enabled");
         Snapshot(view,"page-Home-min-width.png");
         window.Width=savedWidth;window.UpdateLayout();
-        results.Add("PASS HOME: seven navigation buttons, six home shortcuts, launch protection, video and project release URL; header fits minimum width.");
+        results.Add("PASS HOME: navigation, shortcuts, launch notices for paths and compatibility layer, links, minimum width.");
         Check(Find<Border>("HomeHero").Background is DrawingBrush&&window.FindName("HeroIcon")==null,"Illustrated hero with no large icon");
         var banner=LauncherResources.LoadBanner();
         Check(banner.PixelWidth>=2400&&banner.PixelHeight>=600&&Math.Abs((double)banner.PixelWidth/banner.PixelHeight-4.0)<0.05,"Embedded panoramic HD artwork");
@@ -110,14 +156,15 @@ sealed partial class LauncherWindow {
         results.Add("PASS THEME: embedded HD panorama, clear glass icon, and slim transparent scrollbars in the navigation, page and dropdown.");
         Click("NavGraphics");preload.IsChecked=true;mnk.IsChecked=true;
         Click("PresetFast");var p=CapturePreferences();
-        Check(p.ConsoleMode=="series-s"&&p.Dlss=="performance"&&p.FrameCount==2&&p.GameDirectory==fixture&&p.Preload&&p.MouseKeyboard,"Fast preset retains paths");
-        Click("PresetBalanced");p=CapturePreferences();Check(p.ConsoleMode=="series-x"&&p.Dlss=="performance"&&p.FrameCount==2,"Balanced preset");
-        Click("PresetQuality");p=CapturePreferences();Check(p.ConsoleMode=="series-x"&&p.Dlss=="balanced"&&p.FrameCount==2,"Quality preset");
+        Check(p.ConsoleMode=="series-s"&&p.Dlss=="performance"&&p.FrameCount==0&&p.GameDirectory==fixture&&p.Preload&&p.MouseKeyboard,"Fast preset retains paths");
+        Click("PresetBalanced");p=CapturePreferences();Check(p.ConsoleMode=="series-x"&&p.Dlss=="quality"&&p.FrameCount==2,"Balanced preset");
+        Click("PresetQuality");p=CapturePreferences();Check(p.ConsoleMode=="series-x"&&p.Dlss=="dlaa"&&p.FrameCount==2,"Quality preset");
         string custom=Path.Combine(root,"custom-preset.json");SaveGraphicsPreset(custom);
         Click("PresetFast");Check(LoadGraphicsPreset(custom),"Load custom preset");
-        p=CapturePreferences();Check(p.ConsoleMode=="series-x"&&p.Dlss=="balanced"&&p.GameDirectory==fixture&&p.Preload&&p.MouseKeyboard,"Custom preset roundtrip");
-        hardware.Gpu.SharedBudgetKnown=false;Click("RestoreDefaults");Check(CapturePreferences().ConsoleMode=="series-s","Shared budget fallback");
-        hardware.Gpu.SharedBudgetKnown=true;Click("RestoreDefaults");
+        p=CapturePreferences();Check(p.ConsoleMode=="series-x"&&p.Dlss=="dlaa"&&p.GameDirectory==fixture&&p.Preload&&p.MouseKeyboard,"Custom preset roundtrip");
+        var originalBudget=hardware.Gpu.LocalBudget;
+        hardware.Gpu.LocalBudget=7*HardwareProfile.GB;Click("RestoreDefaults");Check(CapturePreferences().ConsoleMode=="series-s","Low local budget");
+        hardware.Gpu.LocalBudget=originalBudget;Click("RestoreDefaults");
         Check(CapturePreferences().ConsoleMode=="series-x"&&CapturePreferences().AutoGraphics,"Auto profile");
         results.Add("PASS GRAPHICS: three actual preset buttons, custom preset serialization/restore, auto/manual, budget fallback, controls retained.");
         Click("NavCache");
@@ -192,7 +239,8 @@ sealed partial class LauncherWindow {
         Snapshot(view,"page-Performance.png");
         results.Add("PASS PERFORMANCE: actual refresh button, log selection/read, counters, graph, export core, missing log guard.");
         Click("NavTasks");Click("TaskManager");
-        runtime.StartTestConsole();Check(runtime.OwnActive&&runtime.CanInput&&!launch.IsEnabled&&!update.IsEnabled&&!precompile.IsEnabled,"Task busy protection");
+        runtime.StartTestConsole();Check(runtime.OwnActive&&runtime.CanInput&&!update.IsEnabled&&!precompile.IsEnabled,"Task busy protection");
+        CheckLaunchNotice("已有游戏或兼容层任务");
         var taskView=(TaskWindow)window.OwnedWindows[0];taskView.UpdateLayout();
         taskView.Close();Check(runtime.OwnActive&&!taskView.IsVisible,"Hide task without stopping process");
         runtime.Show();taskView.UpdateLayout();
@@ -213,7 +261,8 @@ sealed partial class LauncherWindow {
         Click("ViewProject");Check(testProjectUrl==VccUpdater.ProjectUrl(false),"Project home link");Click("VccReleases");Check(testProjectUrl==VccUpdater.ProjectUrl(true),"VCC release link");
         var vccWorker=new BackgroundWorker{WorkerSupportsCancellation=true};VccState(vccWorker,"test");Check(Find<Button>("CancelVccUpdate").IsEnabled&&!Find<Button>("CancelUpdate").IsEnabled&&!Find<Button>("UpdateVcc").IsEnabled,"VCC update cancellation state");Click("CancelVccUpdate");Check(vccWorker.CancellationPending,"VCC update cancellation");VccState(null,"test complete");
         var worker=new BackgroundWorker{WorkerSupportsCancellation=true};SetUpdateState(worker,"test");
-        Check(Find<Button>("CancelUpdate").IsEnabled&&!Find<Button>("SelectRelease").IsEnabled&&!Find<Button>("UpdateVcc").IsEnabled&&!Find<TextBox>("VccRepo").IsEnabled&&!launch.IsEnabled,"Update protection");
+        Check(Find<Button>("CancelUpdate").IsEnabled&&!Find<Button>("SelectRelease").IsEnabled&&!Find<Button>("UpdateVcc").IsEnabled&&!Find<TextBox>("VccRepo").IsEnabled,"Update protection");
+        CheckLaunchNotice("兼容层正在更新或查询版本");
         Click("CancelUpdate");Check(worker.CancellationPending,"Cancel handler");SetUpdateState(null,"test complete");
         string cfg=Path.Combine(root,"export.json");WriteExportedSettings(cfg);var saved=LauncherPreferences.Load(cfg);
         Check(saved.GameDirectory==fixture&&saved.Preload&&saved.MouseKeyboard,"Export settings");
@@ -261,34 +310,63 @@ sealed partial class LauncherWindow {
                         }
                         dlss.SelectedIndex=2;var render=CapturePreferences();
                         Check(Find<TextBlock>("HomeGraphics").Text.Contains("1080P 输出 · 960 × 540 渲染")&&render.MenuValues(true)["DARNER_MENU_S_RES"]=="540"&&render.Arguments("test.exe",true).Contains("--dlss performance"),"Series S summary, menu value and launch option agree");
+                        var locks=Find<TextBlock>("GraphicsLocks");
                         fgType.SelectedIndex=2;framegen.SelectedIndex=5;if(framegen.SelectedIndex!=1)throw new Exception("FSR validation");
+                        Check(!((ComboBoxItem)framegen.Items[2]).IsEnabled&&locks.Text.Contains("当前 FSR 最多 2X"),"FSR greys out higher multipliers and explains why");
                         dlss.SelectedIndex=5;if(framegen.IsEnabled||framegen.SelectedIndex!=0)throw new Exception("DLSS off validation");
                         Defaults();var p=CapturePreferences();
                         Check(((ComboBoxItem)dlss.Items[4]).IsEnabled&&!((ComboBoxItem)dlss.Items[2]).Content.ToString().Contains("960 × 540"),"Series X restores DLSS options");
-                        if(p.ConsoleMode!="series-x"||p.Dlss!="performance"||p.FrameType!="dlss"||p.FrameCount!=2||p.Fps!="1000"||p.Preload||!p.AutoGraphics)throw new Exception("Laptop preset");
-                        if(!hardwareStatus.Text.Contains("4070")||!hardwarePreset.Text.Contains("1440P"))throw new Exception("Hardware status");
-                        ApplyPreset(0);p=CapturePreferences();if(p.ConsoleMode!="series-s"||p.Dlss!="performance"||p.FrameCount!=2)throw new Exception("Fast preset");
-                        ApplyPreset(2);p=CapturePreferences();if(p.ConsoleMode!="series-x"||p.Dlss!="balanced"||p.FrameCount!=2)throw new Exception("Quality preset");
-                        hardware.Gpu.SharedBudgetKnown=false;Defaults();if(CapturePreferences().ConsoleMode!="series-s"||!hardwarePreset.Text.Contains("1080P"))throw new Exception("Shared budget fallback");
-                        hardware.Gpu.SharedBudgetKnown=true;Defaults();
+                        if(p.ConsoleMode!="series-x"||p.Dlss!="quality"||p.FrameType!="auto"||p.FrameCount!=2||p.Fps!="1000"||p.Preload||!p.AutoGraphics)throw new Exception("Desktop recommendation");
+                        if(!hardwareStatus.Text.Contains("4080")||!hardwarePreset.Text.Contains("1440P"))throw new Exception("Hardware status");
+                        ApplyPreset(0);p=CapturePreferences();if(p.ConsoleMode!="series-s"||p.Dlss!="performance"||p.FrameCount!=0)throw new Exception("Fast preset");
+                        ApplyPreset(2);p=CapturePreferences();if(p.ConsoleMode!="series-x"||p.Dlss!="dlaa"||p.FrameCount!=2)throw new Exception("Quality preset");
+                        hardware.Gpu.LocalBudget=7*HardwareProfile.GB;Defaults();if(CapturePreferences().ConsoleMode!="series-s"||!hardwarePreset.Text.Contains("1080P"))throw new Exception("Low local budget fallback");
+                        hardware=HardwareProfile.TestDesktop();Defaults();
                         console.SelectedIndex=0;res.SelectedIndex=2;console.SelectedIndex=1;
-                        Check(res.IsEnabled&&res.Items.Count==2&&Choice<string>(res)=="1080","Series S starts at 1080P and offers 1440P");
+                        Check(res.IsEnabled&&res.Items.Count==3&&Choice<string>(res)=="1080","Series S starts at 1080P and lists higher outputs");
                         Select(res,"1440");var sOutput=CapturePreferences();
                         Check(sOutput.ConsoleMode=="series-s"&&sOutput.MenuValues(true)["DARNER_MENU_S_OUT"]=="1440"&&sOutput.Arguments("test.exe",true).Contains(" --series-s ")&&Find<TextBlock>("HomeGraphics").Text.Contains("1440P 输出"),"Series S 1440P uses the Darner picture size without switching console mode");
                         string seriesSDlss=Choice<string>(dlss);Select(dlss,"off");
                         Check(!res.IsEnabled&&Choice<string>(res)=="1080"&&CapturePreferences().MenuValues(true)["DARNER_MENU_S_OUT"]==""&&Find<TextBlock>("HomeGraphics").Text.Contains("1080P 输出"),"Series S falls back to 1080P without DLSS");
+                        Check(locks.Visibility==Visibility.Visible&&locks.Text.Contains("Series S 只输出 1080P")&&locks.Text.Contains("在 DLSS 菜单选择一个超分档位")&&locks.Text.Contains("插帧可继续关闭"),"RTX Series S lists how to unlock higher output");
                         Select(dlss,seriesSDlss);
-                        Check(res.IsEnabled&&Choice<string>(res)=="1440","Re-enabling DLSS restores the Series S output choice");
+                        Check(res.IsEnabled&&Choice<string>(res)=="1440"&&!locks.Text.Contains("输出模式："),"Re-enabling DLSS restores the output and removes its lock note");
+                        if(binary.HasDarnerOptions){
+                            Check(Find<FrameworkElement>("DarnerAdvanced").IsEnabled&&Choice<string>(darnerLanguage)=="zh-CN","Darner settings enabled and Chinese default");
+                            Select(res,"4k");hdr.IsChecked=true;Select(sharpener,"cas");Select(sharpness,1.5m);Select(padPrompts,"playstation");dualSense.IsChecked=true;
+                            var advanced=CapturePreferences();var menu=advanced.MenuValues(true,true);
+                            string arguments=advanced.Arguments("test.exe",true,true);
+                            Check(menu["DARNER_MENU_S_OUT"]=="4k"&&Find<TextBlock>("HomeGraphics").Text.Contains("4K 输出")&&arguments.Contains("--language zh-CN"),"Series S 4K and F1 language");
+                            Check(menu["DARNER_HDR"]=="1"&&menu["DARNER_SHARPEN"]=="1.5"&&arguments.Contains("--set DARNER_SHARPENER=cas")&&menu["DARNER_PROMPTS"]=="playstation"&&menu["DARNER_DS_TRIGGERS"]=="1","Darner graphics and controller controls reach launch settings");
+                            string advancedPath=Path.Combine(Program.TestState,"new-darner.json");advanced.Save(advancedPath);var reloaded=LauncherPreferences.Load(advancedPath);
+                            Check(reloaded.Hdr&&reloaded.Sharpness==1.5m&&reloaded.ControllerPrompts=="playstation"&&reloaded.DualSenseTriggers,"Darner settings survive save and reopen");
+                            Check(reloaded.DarnerRigRows.ContainsKey("DARNER_TEXTURE_QUALITY")&&reloaded.Hdr,"Native recommendation rows survive save and reopen");
+                            SetDarnerOptions(sOutput);Select(res,"1440");
+                        }
                         string selectedDlss=Choice<string>(dlss);int selectedFrames=Choice<int>(framegen);
                         console.SelectedIndex=0;if(!res.IsEnabled||res.SelectedIndex!=2||res.Items.Count!=3)throw new Exception("Series X resolution restore");
                         res.SelectedIndex=1;p=CapturePreferences();string scaledArgs=p.Arguments("test.exe",binary.Darner);
                         if(p.ConsoleMode!="series-x"||p.Resolution!="1080to1440"||p.Dlss!=selectedDlss||p.FrameCount!=selectedFrames||scaledArgs.Contains("--series-s")||!scaledArgs.Contains("--res 1080to1440")||!Find<TextBlock>("HomeGraphics").Text.Contains("1080P 场景 → 1440P"))throw new Exception("Series X scaled output arguments");
                         hardware=new HardwareProfile{Gpu=new GraphicsAdapter{Name="AMD Radeon RX 7800 XT",Vendor=0x1002,MemoryKnown=true,Dedicated=16*HardwareProfile.GB},Ram=32*HardwareProfile.GB};Defaults();
-                        if(CapturePreferences().Dlss!="off"||CapturePreferences().FrameCount!=0||CapturePreferences().ConsoleMode!="series-x"||!hardwareStatus.Text.Contains("7800"))throw new Exception("AMD preset");
+                        if(CapturePreferences().Dlss!="off"||CapturePreferences().FrameCount!=0||CapturePreferences().ConsoleMode!="series-s"||CapturePreferences().FrameType!="native"||!hardwareStatus.Text.Contains("7800"))throw new Exception("AMD preset");
+                        if(binary.HasDarnerOptions){
+                            Check(!res.IsEnabled&&!dlss.IsEnabled&&!framegen.IsEnabled&&locks.Visibility==Visibility.Visible&&
+                                locks.Text.Contains("改为「AMD FSR 4 / 3.1」")&&locks.Text.Contains("内部渲染 / DLSS：")&&
+                                locks.Text.Contains("插帧倍数："),"AMD Series S native mode explains all three disabled fields");
+                            var installed=binary;binary=new VictoryBinary();RefreshCapabilityUi();
+                            Check(locks.Text.Contains("更新兼容层")&&!locks.Text.Contains("改为「AMD FSR 4 / 3.1」"),"Missing layer explains the update prerequisite");
+                            binary=installed;RefreshCapabilityUi();
+                            Select(fgType,"fsr4");Select(res,"1440");
+                            Check(res.IsEnabled&&Choice<string>(res)=="1440"&&Choice<int>(framegen)==0&&!locks.Text.Contains("输出模式：")&&
+                                locks.Text.Contains("当前使用 AMD FSR 超分"),"AMD FSR unlocks 1440P even with frame generation off");
+                            Select(fgType,"auto");Select(res,"4k");Select(framegen,2);
+                            var amd=CapturePreferences();var amdMenu=amd.MenuValues(true,true,true);
+                            Check(amd.FrameType=="auto"&&amd.FrameCount==2&&amdMenu["DARNER_MENU_FG_TYPE"]==null&&amdMenu["DARNER_MENU_S_OUT"]=="4k"&&!dlss.IsEnabled,"AMD Auto selects the native FSR path and allows Series S 4K");
+                        }
                         EnableExperimentalFsr();if(CapturePreferences().FrameType!="fsr4"||CapturePreferences().FrameCount!=0||!framegen.IsEnabled||dlss.IsEnabled)throw new Exception("Experimental FSR");
                         framegen.SelectedIndex=5;if(CapturePreferences().FrameCount!=2||!CapturePreferences().Arguments("test.exe").Contains("--dlss off --fg-type fsr4"))throw new Exception("Experimental FSR arguments");
                         Defaults();if(CapturePreferences().FrameType=="fsr4"||CapturePreferences().FrameCount!=0)throw new Exception("Restore safe AMD preset");
-                        hardware=new HardwareProfile{Gpu=new GraphicsAdapter{Name="NVIDIA GeForce RTX 4070 Laptop GPU",Vendor=0x10de,MemoryKnown=true,Dedicated=8*HardwareProfile.GB,Shared=16*HardwareProfile.GB,LocalBudgetKnown=true,LocalBudget=7*HardwareProfile.GB,SharedBudgetKnown=true,SharedBudget=15*HardwareProfile.GB},Ram=32*HardwareProfile.GB,AvailableRam=20*HardwareProfile.GB};Defaults();window.UpdateLayout();
+                        hardware=HardwareProfile.TestDesktop();Defaults();window.UpdateLayout();
                         if(taskStatus==null||cacheStatus==null||runtime==null)throw new Exception("Runtime controls missing");
                         runtime.Show();
                         var taskView=window.OwnedWindows[0];taskView.UpdateLayout();

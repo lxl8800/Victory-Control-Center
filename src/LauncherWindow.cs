@@ -35,6 +35,9 @@ sealed partial class LauncherWindow {
     BackgroundWorker updateWorker;
     string cacheNotice="缓存管理 · 更新不会主动清理缓存";
     CacheWindow cacheWindow;
+    ComboBox layerChoice,larpConsole;
+    string larpProblem="",darnerHomeGraphics="",larpSaveStatus="";
+    bool UsesLarp{get{return Choice<string>(layerChoice)=="larp";}}
     T Find<T>(string n) where T:FrameworkElement{
         var c=window.FindName(n) as T;
         if(c==null)throw new InvalidOperationException("Missing XAML element: "+n);
@@ -43,6 +46,9 @@ sealed partial class LauncherWindow {
     public LauncherWindow(bool test){
         testMode=test;
         window=LauncherResources.LoadWindow();
+        string version=Assembly.GetExecutingAssembly().GetName().Version.ToString(3);
+        Find<TextBlock>("SidebarVersion").Text="VCC / "+version;
+        Find<TextBlock>("FooterVersion").Text="UI "+version+"  /  独立启动器";
         var best=LauncherResources.LoadIcon();
         window.Icon=best;Find<Image>("AppIcon").Source=best;InitHomeBanner();
         var area=SystemParameters.WorkArea;
@@ -60,14 +66,21 @@ sealed partial class LauncherWindow {
         fps.ToolTip="帧率波动明显时，可以试一个游戏能持续达到的上限。";
         Fill(console,GraphicsOptions.ConsoleModes,"Series X · 画质优先","Series S · 负载较低");
         Fill(dlss,GraphicsOptions.DlssModes,DlssLabels);
-        Fill(fgType,GraphicsOptions.FrameTypes,"自动 Auto","NVIDIA DLSS 插帧","FSR 3 插帧（需 DLSS）","PC FSR / FSR 4（实验）");
+        Fill(fgType,GraphicsOptions.FrameTypes,"自动（按显卡选择）","NVIDIA DLSS 插帧","FSR 3 插帧（需 DLSS）","AMD FSR 4 / 3.1","游戏自身缩放（关闭插帧）");
         Fill(framegen,GraphicsOptions.FrameCounts,"关闭（便于排查卡顿或闪黑）","2X（可先试）","3X","4X","5X","6X");
         Fill(fps,GraphicsOptions.FrameLimits,"无上限","30 FPS","60 FPS","120 FPS");
+        WireDarnerOptions();
+        layerChoice=Find<ComboBox>("CompatibilityLayer");
+        larpConsole=Find<ComboBox>("LarpConsole");
+        Fill(layerChoice,new[]{"darner","larp"},"Darner","Larp");
+        Fill(larpConsole,GraphicsOptions.ConsoleModes,"Series X · 画质优先","Series S · 负载较低");
+        Select(larpConsole,"series-s");
+        WireLarpOptions();
         Find<Button>("Minimize").Click+=delegate{window.WindowState=WindowState.Minimized;};
         Find<Button>("Maximize").Click+=delegate{window.WindowState=window.WindowState==WindowState.Maximized?WindowState.Normal:WindowState.Maximized;};
         Find<Button>("CloseWindow").Click+=delegate{window.Close();};
         Find<Button>("Browse").Click+=delegate{Choose();};
-        hardware=testMode?new HardwareProfile{Gpu=new GraphicsAdapter{Name="NVIDIA GeForce RTX 4070 Laptop GPU",Vendor=0x10de,MemoryKnown=true,Dedicated=8*HardwareProfile.GB,Shared=16*HardwareProfile.GB,LocalBudgetKnown=true,LocalBudget=7*HardwareProfile.GB,SharedBudgetKnown=true,SharedBudget=15*HardwareProfile.GB},Ram=32*HardwareProfile.GB,AvailableRam=20*HardwareProfile.GB}:HardwareProfile.Detect();
+        hardware=testMode?HardwareProfile.TestDesktop():HardwareProfile.Detect();
         hardwareStatus=Find<TextBlock>("HardwareStatus");hardwarePreset=Find<TextBlock>("HardwarePreset");
         Find<Button>("RestoreDefaults").Click+=delegate{if(!testMode)hardware=HardwareProfile.Detect();Defaults();};
         Find<Button>("HardwareInfo").Click+=delegate{ModernDialog.Show(window,hardware.Details+"\n\n"+hardware.RecommendationReason(),"本机硬件检测",MessageBoxButton.OK,MessageBoxImage.Information);};
@@ -102,12 +115,13 @@ sealed partial class LauncherWindow {
         saveTimer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(350)};
         saveTimer.Tick+=delegate{saveTimer.Stop();SavePreferencesQuietly();};
         foreach(ComboBox c in new[]{console,res,dlss,fgType,framegen,fps})c.SelectionChanged+=OnGraphicsSelection;
-        game.TextChanged+=delegate{RefreshCacheNotice();RefreshState();RefreshGraphicsComponents();QueueSave();};
+        game.TextChanged+=delegate{larpSaveStatus="";RefreshCacheNotice();RefreshState();RefreshGraphicsComponents();RefreshLarpOptions();QueueSave();};
         preload.Checked+=delegate{QueueSave();};preload.Unchecked+=delegate{QueueSave();};
         mnk.Checked+=delegate{QueueSave();};mnk.Unchecked+=delegate{QueueSave();};
         runtime=new RuntimeManager(window,delegate{return updating;},delegate{return binary.Darner;},
             delegate{return CacheLocation.WorkingDirectory(game.Text.Trim());},RefreshState,testMode);
-        window.Loaded+=delegate{if(!testMode)StartCapabilityProbe();};
+        layerChoice.SelectionChanged+=delegate{if(!busy){RefreshBinary();CheckLarpSavesOnSelection();QueueSave();}};
+        window.Loaded+=delegate{if(!testMode){StartCapabilityProbe();CheckLarpSavesOnSelection();}};
         window.Activated+=delegate{if(!updating){runtime.RefreshProcesses();RefreshBinary();RefreshGraphicsComponents();}};
         window.Closing+=OnMainClosing;
         window.Closed+=delegate{runtime.StopTimer();DisposeTray();};
@@ -123,12 +137,16 @@ sealed partial class LauncherWindow {
         foreach(ComboBoxItem item in c.Items)if(Equals(item.Tag,value)){c.SelectedItem=item;return;}
     }
     T Choice<T>(ComboBox c){return (T)((ComboBoxItem)c.SelectedItem).Tag;}
-    void Defaults(){ApplyGraphicsOnly(hardware.Recommend());}
+    void Defaults(){
+        var p=hardware.Recommend();
+        if(hardware.MonitorHz<100&&fps.SelectedItem!=null)p.Fps=Choice<string>(fps);
+        ApplyGraphicsOnly(p);
+    }
     void LoadLegacyMenu(string menu,string prefix){
         var d=Program.ReadSettings(menu);
         Select(console,Get(d,prefix+"MENU_CONSOLE","series-s"));
         seriesXRes=Math.Max(0,Array.IndexOf(GraphicsOptions.Resolutions,Get(d,prefix+"MENU_RES","1440")));
-        seriesSOutput=Get(d,prefix+"MENU_S_OUT","")=="1440"?"1440":"1080";
+        string output=Get(d,prefix+"MENU_S_OUT","");seriesSOutput=output=="1440"||output=="4k"?output:"1080";
         Select(dlss,Get(d,prefix+"MENU_DLSS","balanced"));
         Select(fgType,Get(d,prefix+"MENU_FG_TYPE","dlss"));
         int f;if(Int32.TryParse(Get(d,prefix+"MENU_FRAMEGEN","2"),out f))Select(framegen,f==1?2:f);
@@ -146,8 +164,9 @@ sealed partial class LauncherWindow {
         if(busy)return;busy=true;
         bool s=Choice<string>(console)=="series-s";
         string frameType=Choice<string>(fgType);
-        bool pcFsr=frameType=="fsr4";
-        if(pcFsr)Select(dlss,"off");
+        bool pcFsr=DarnerOptions.PcFsr(frameType,hardware,binary.HasDarnerOptions);
+        bool native=frameType=="native";
+        if(pcFsr||native)Select(dlss,"off");
         else if(s&&Choice<string>(dlss)=="dlaa")Select(dlss,"quality");
         Find<TextBlock>("DlssLabel").Text=s?"内部渲染尺寸 / DLSS":"DLSS 超分辨率（NVIDIA）";
         for(int i=0;i<dlss.Items.Count;i++){
@@ -155,49 +174,78 @@ sealed partial class LauncherWindow {
             string value=(string)item.Tag;
             item.Content=!s?DlssLabels[i]:value=="dlaa"?"DLAA（Series S 不支持）":Program.SeriesSRenderPixels(value)+"（"+SeriesSDlssLabels[i]+"）";
         }
-        dlss.IsEnabled=!pcFsr;
+        dlss.IsEnabled=!pcFsr&&!native;
         string dlssMode=Choice<string>(dlss);
         bool off=dlssMode=="off",dlaa=dlssMode=="dlaa";
         if(s){
-            if(res.Items.Count!=GraphicsOptions.SeriesSOutputs.Length){
-                res.Items.Clear();Fill(res,GraphicsOptions.SeriesSOutputs,"1080P · 默认输出","1440P · 需要 DLSS");
+            if(res.Items.Count==0||!Equals(((ComboBoxItem)res.Items[0]).Tag,"1080")){
+                res.Items.Clear();Fill(res,GraphicsOptions.SeriesSOutputs,"1080P · 默认输出","1440P · 需要超分","4K · 需要超分，负载更高");
             }
-            Select(res,GraphicsOptions.SeriesSOutputFor(seriesSOutput,dlssMode,frameType));
+            Select(res,GraphicsOptions.SeriesSCanEnlarge(dlssMode,frameType,binary.HasDarnerOptions&&pcFsr)?seriesSOutput:"1080");
         }else{
-            if(res.Items.Count!=GraphicsOptions.Resolutions.Length){
+            if(res.Items.Count==0||!Equals(((ComboBoxItem)res.Items[0]).Tag,"1440")){
                 res.Items.Clear();Fill(res,GraphicsOptions.Resolutions,"1440P · 原生输出","1080P 场景 → 1440P（较省）","4K · 更清晰、负载更高");
             }
             res.SelectedIndex=seriesXRes;
         }
-        framegen.IsEnabled=pcFsr||(!off&&(!dlaa||frameType=="dlss"));
+        bool dlssFg=frameType=="dlss"||frameType=="auto"&&hardware.Gpu!=null&&hardware.Gpu.RtxSeries>=4;
+        framegen.IsEnabled=pcFsr||(!off&&(!dlaa||dlssFg));
         if(!framegen.IsEnabled)Select(framegen,0);
-        else if((frameType=="fsr"||pcFsr)&&Choice<int>(framegen)>2)Select(framegen,2);
+        else if(GraphicsOptions.UsesFsr(frameType,pcFsr)&&Choice<int>(framegen)>2)Select(framegen,2);
         var suggested=hardware.Recommend();
-        string reason=hardware.RecommendationReason(suggested);
+        string reason=hardware.RecommendationReason();
         string output=Choice<string>(res);
-        string outputText=s?output+"P 输出":"Series X · "+(output=="4k"?"4K 输出":output=="1080to1440"?"1080P 场景 → 1440P":"1440P 输出");
-        string renderText=pcFsr?"PC FSR 实验模式（上游固定 Quality）":off?"游戏自身缩放":"DLSS "+(s?SeriesSDlssLabels[dlss.SelectedIndex]:dlssMode);
+        string outputText=s?(output=="4k"?"4K 输出":output+"P 输出"):"Series X · "+(output=="4k"?"4K 输出":output=="1080to1440"?"1080P 场景 → 1440P":"1440P 输出");
+        string renderText=pcFsr?(binary.HasDarnerOptions?"AMD FSR 4 / 3.1（质量）":"PC FSR 实验模式（质量）"):off?"游戏自身缩放":"DLSS "+(s?SeriesSDlssLabels[dlss.SelectedIndex]:dlssMode);
         if(s&&!pcFsr)renderText=Program.SeriesSRenderPixels(dlssMode)+" 渲染（"+renderText+"）";
         string mode=outputText+" · "+renderText;
-        hint.Text=mode+" | "+(pcFsr?"实验路径，不保证可用；与 FSR 3 组件不同，可能黑屏或闪退。":reason);
+        hint.Text=mode+" | "+(pcFsr?"使用 AMD 超分组件；插帧可关闭或设为 2X，实际支持以 Darner 日志为准。":reason);
         RefreshGraphicsComponents();
         hardwareStatus.Text=hardware.Footer;hardwareStatus.ToolTip=hardware.Details;
         hardwareStatus.Foreground=UiStyle.Brush(hardware.Gpu==null||hardware.Gpu.Integrated?"#E7BB79":"#A8E05F");
-        hardwarePreset.Text=(autoGraphics?"自动配置":"手动设置")+" · 推荐 "+(suggested.ConsoleMode=="series-s"?"1080P":suggested.Resolution=="4k"?"4K":"1440P")+" / "+(suggested.Dlss=="off"?"游戏自身缩放":"DLSS "+suggested.Dlss)+" / "+(suggested.FrameCount==0?"关闭插帧":(suggested.FrameType=="fsr"?"FSR 3 ":"DLSS ")+suggested.FrameCount+"X");
+        string suggestedOutput=suggested.ConsoleMode=="series-s"?"Series S 1080P":suggested.Resolution=="4k"?"Series X 4K":suggested.Resolution=="1080to1440"?"Series X 1080P → 1440P":"Series X 1440P";
+        hardwarePreset.Text=(autoGraphics?"自动配置":"手动设置")+" · 本机推荐 "+suggestedOutput+" / "+(suggested.Dlss=="off"?"游戏自身缩放":(suggested.Dlss=="dlaa"?"DLAA":"DLSS "+suggested.Dlss))+" / "+(suggested.FrameCount==0?"关闭插帧":"DLSS "+suggested.FrameCount+"X");
         hardwarePreset.ToolTip=reason;
         int frames=Choice<int>(framegen);
-        Find<TextBlock>("HomeGraphics").Text=mode+" · "+(frames==0?"插帧关闭":frames+"X 插帧");
+        darnerHomeGraphics=mode+" · "+(frames==0?"插帧关闭":frames+"X 插帧");
+        if(!UsesLarp)Find<TextBlock>("HomeGraphics").Text=darnerHomeGraphics;
         busy=false;RefreshCapabilityUi();if(runtime!=null)RefreshState();
     }
     string GameFile(){try{return String.IsNullOrWhiteSpace(game.Text)?"":Path.Combine(game.Text.Trim(),Program.GameName);}catch{return "";}}
-    void RefreshCacheNotice(){cacheNotice=CacheHistory.ShortNotice(binary,game.Text.Trim());}
+    void RefreshCacheNotice(){cacheNotice=UsesLarp?"Larp 缓存 · "+LarpLayer.Cache:CacheHistory.ShortNotice(binary,game.Text.Trim());}
     void RefreshBinary(){
-        binary=VictoryUpdater.Inspect(Program.Exe);
+        bool hadDarnerOptions=binary.HasDarnerOptions;
+        if(UsesLarp)larpProblem=LarpLayer.Inspect();
+        else binary=VictoryUpdater.Inspect(Program.Exe);
         if(!VictoryUpdater.EqualHash(capabilities.Hash,binary.Hash))capabilities=new VictoryCapabilities();
-        RefreshCacheNotice();RefreshState();RefreshCapabilityUi();if(window.IsLoaded&&!testMode)StartCapabilityProbe();
+        if(binary.HasDarnerOptions!=hadDarnerOptions)UpdateOptions();
+        RefreshLayerUi();RefreshCacheNotice();RefreshState();RefreshCapabilityUi();if(window.IsLoaded&&!testMode)StartCapabilityProbe();
+    }
+    void RefreshLayerUi(){
+        bool larp=UsesLarp;
+        Find<FrameworkElement>("LarpGraphics").Visibility=larp?Visibility.Visible:Visibility.Collapsed;
+        Find<FrameworkElement>("DarnerGraphics").Visibility=larp?Visibility.Collapsed:Visibility.Visible;
+        Find<Button>("OpenLarpFolder").Visibility=larp?Visibility.Visible:Visibility.Collapsed;
+        Find<TextBlock>("CachePageTitle").Text=larp?"Larp 缓存":"着色器预编译";
+        Find<TextBlock>("CachePageDetail").Text=larp?"Larp 暂不支持全量预编译。每次启动先等已知管线预热完成；正式游玩前，可分几次进游戏跑一跑常玩的区域，让首次遇到的管线边跑边编并写入缓存。新场景或新特效仍可能触发补编。":
+            "提前转换着色器和预热全部已知渲染管线，减少首次进入游戏时的卡顿。编译可以中断后继续，日志中可能出现上游不支持的转换项。";
+        Find<FrameworkElement>("DarnerCacheHelp").Visibility=larp?Visibility.Collapsed:Visibility.Visible;
+        precompile.Visibility=larp?Visibility.Collapsed:Visibility.Visible;
+        Find<Button>("ClearShaders").Content=larp?"打开 Larp 缓存目录":"打开缓存管理";
+        Find<TextBlock>("SettingsKey").Text=larp?"F10":"F1";
+        Find<TextBlock>("MonitorKey").Text=larp?"F9":"F3";
+        Find<Button>("GitHub").Content=larp?"Larp 最新发布":"Darner 最新发布";
+        Find<TextBlock>("LayerUpdateHelp").Text=larp?"从 Larp 发布页下载完整包或匹配的更新包，将完整包解压到 VCC 同目录的 Larp 文件夹。":
+            "顶部「更新兼容层」默认从 GTA HUB 查询 Darner 正式版。查询失败时可更换仓库地址；无 EXE 附件时，按发布页的说明下载。";
+        update.Content=larp?"获取 Larp":"更新兼容层";
+        if(larp){
+            Find<TextBlock>("LarpRayTracingStatus").Text=LarpLayer.RayTracingStatus(RuntimeManager.LogDirectory);
+            RefreshLarpOptions();
+        }
+        else Find<TextBlock>("HomeGraphics").Text=darnerHomeGraphics;
     }
     void StartCapabilityProbe(){
-        if(testMode||capabilityLoading||updating||!binary.CanRun||VictoryUpdater.EqualHash(capabilities.Hash,binary.Hash)||Running())return;
+        if(UsesLarp||testMode||capabilityLoading||updating||!binary.CanRun||VictoryUpdater.EqualHash(capabilities.Hash,binary.Hash)||Running())return;
         capabilityLoading=true;var b=binary;
         Find<TextBlock>("CapabilityStatus").Text="正在读取兼容层命令行帮助…";
         var worker=new BackgroundWorker();
@@ -213,61 +261,146 @@ sealed partial class LauncherWindow {
         string problem=p!=null?capabilities.PlayProblem(p):capabilities.CommandProblem(cmd,all);
         if(problem!=""){Error(problem);return false;}return true;
     }
-    void SetSupportedValues(ComboBox combo,string flag,bool known){
+    bool SetSupportedValues(ComboBox combo,string flag,bool known){
+        bool hasUnsupported=false;
         foreach(ComboBoxItem item in combo.Items)
-            if(item.Tag is string)item.IsEnabled=!known||capabilities.Value(flag,(string)item.Tag);
+            if(item.Tag is string){
+                var value=(string)item.Tag;
+                item.IsEnabled=!known||capabilities.Value(flag,flag=="--fg-type"?GraphicsOptions.DarnerFrameType(value):value);
+                hasUnsupported|=!item.IsEnabled;
+            }
+        return hasUnsupported;
     }
     void RefreshCapabilityUi(){
+        if(UsesLarp){
+            Find<TextBlock>("CapabilityStatus").Text=larpProblem==""?"Larp 已通过发布哈希验证，支持启动。":larpProblem;
+            return;
+        }
         bool known=capabilities.Known&&VictoryUpdater.EqualHash(capabilities.Hash,binary.Hash);
         var label=Find<TextBlock>("CapabilityStatus");
         label.Text=capabilityLoading?"正在检测兼容层命令行…":known?capabilities.Summary:capabilities.Error!=""?capabilities.Summary:"参数能力待检测 · 仅执行可信兼容层";
-        var graphics=Find<TextBlock>("CapabilityWarning");
-        graphics.Text=known?capabilities.PlayProblem(CapturePreferences()):"尚未确认当前兼容层参数；启动前将检查。";
-        if(graphics.Text=="")graphics.Text="当前画质参数均在兼容层帮助中声明（不代表运行一定成功）。";
-        foreach(ComboBoxItem item in console.Items)
-            if(Equals(item.Tag,"series-s"))item.IsEnabled=!known||capabilities.Flag("--series-s");
+        SetGraphicsNotice("CapabilityWarning",known?capabilities.PlayProblem(CapturePreferences()):"尚未确认当前兼容层参数；启动前将检查。");
         bool seriesS=Choice<string>(console)=="series-s";
-        res.IsEnabled=!seriesS||Choice<string>(dlss)!="off";
-        res.ToolTip=seriesS?"Darner 开启 DLSS 超分辨率后可输出 1440P；关闭 DLSS 时输出 1080P。":null;
-        if(!seriesS)SetSupportedValues(res,"--res",known);
-        SetSupportedValues(dlss,"--dlss",known);
+        string dlssMode=Choice<string>(dlss),frameType=Choice<string>(fgType);
+        bool pcFsr=DarnerOptions.PcFsr(frameType,hardware,binary.HasDarnerOptions);
+        bool fsr=GraphicsOptions.UsesFsr(frameType,pcFsr);
+        bool canSetFrames=!known||capabilities.Flag("--framegen");
+        bool canSelectSeriesS=!known||capabilities.Flag("--series-s");
+        ((ComboBoxItem)console.Items[1]).IsEnabled=canSelectSeriesS;
+        res.IsEnabled=!seriesS||GraphicsOptions.SeriesSCanEnlarge(dlssMode,frameType,binary.HasDarnerOptions&&pcFsr);
+        res.ToolTip=seriesS?"开 DLSS 或新版 AMD 超分后可选较高输出；游戏自身缩放使用 1080P。":null;
+        if(seriesS)foreach(ComboBoxItem item in res.Items)if(Equals(item.Tag,"4k"))item.IsEnabled=binary.HasDarnerOptions;
+        var unavailableGroups=new List<string>();
+        if(!canSelectSeriesS)unavailableGroups.Add("Series S");
+        if(!seriesS&&SetSupportedValues(res,"--res",known))unavailableGroups.Add("输出模式");
+        if(SetSupportedValues(dlss,"--dlss",known)&&dlss.IsEnabled)unavailableGroups.Add("DLSS 档位");
         if(seriesS)foreach(ComboBoxItem item in dlss.Items)
             if(Equals(item.Tag,"dlaa"))item.IsEnabled=false;
-        SetSupportedValues(fgType,"--fg-type",known);
-        foreach(ComboBoxItem item in framegen.Items)
-            if((int)item.Tag>0)item.IsEnabled=!known||capabilities.Flag("--framegen");
-        SetSupportedValues(fps,"--fps",known);
+        if(SetSupportedValues(fgType,"--fg-type",known))unavailableGroups.Add("图形 / 插帧技术");
+        foreach(ComboBoxItem item in framegen.Items){
+            int count=(int)item.Tag;
+            item.IsEnabled=count==0||canSetFrames&&(!fsr||count<=2);
+        }
+        if(SetSupportedValues(fps,"--fps",known))unavailableGroups.Add("帧率上限");
         preload.IsEnabled=!known||capabilities.Flag("--preload");
-        Find<Button>("ExperimentalFsr").IsEnabled=!known||capabilities.Value("--fg-type","fsr4");
+        bool canSelectFsr=!known||capabilities.Value("--fg-type","fsr4");
+        Find<Button>("ExperimentalFsr").IsEnabled=canSelectFsr;
+        RefreshGraphicsLocks(seriesS,pcFsr,fsr,canSetFrames,binary.HasDarnerOptions&&canSelectFsr,unavailableGroups);
+        RefreshDarnerOptions();
+    }
+    void RefreshGraphicsLocks(bool seriesS,bool pcFsr,bool fsr,bool canSetFrames,bool amdFsrReady,List<string> unavailableGroups){
+        var notes=new List<string>();
+        var gpu=hardware.Gpu;
+        bool amd=DarnerOptions.AutoAmd(gpu);
+        bool rtx=gpu!=null&&gpu.Dlss;
+        const string upgrade="点「更新兼容层」，安装支持该选项的 Darner 版本。";
+        string enableUpscaling=amd?(amdFsrReady?"将「图形 / 插帧技术」改为「AMD FSR 4 / 3.1」":
+            "先通过「更新兼容层」安装支持 AMD 超分的版本，再选择 AMD FSR"):
+            (dlss.IsEnabled?"":"将「图形 / 插帧技术」改为「NVIDIA DLSS 插帧」，再")+"在 DLSS 菜单选择一个超分档位";
+        if(!res.IsEnabled){
+            string action=amd||rtx?enableUpscaling+"，再选输出分辨率。":"需要支持 DLSS 或 AMD FSR 超分的显卡及兼容层。";
+            notes.Add("输出模式：当前未使用兼容的超分，Series S 只输出 1080P。要选 1440P / 4K，"+action+"插帧可继续关闭。");
+        }else if(seriesS&&!binary.HasDarnerOptions){
+            notes.Add("4K 输出：当前兼容层未开放 Series S 4K。"+upgrade);
+        }
+        if(!dlss.IsEnabled){
+            notes.Add("内部渲染 / DLSS："+(pcFsr?"当前使用 AMD FSR 超分":"「游戏自身缩放」使用游戏原生渲染")+"。要改 DLSS 档位，需要 NVIDIA RTX 并切换到 NVIDIA DLSS。");
+        }else if(seriesS){
+            notes.Add("DLAA：Series S 不支持原生抗锯齿档位。使用支持 DLAA 的兼容层，切换到 Series X 后即可选择。");
+        }
+        if(!canSetFrames){
+            notes.Add("插帧倍数：当前兼容层未提供插帧选项。"+upgrade);
+        }else if(!framegen.IsEnabled){
+            if(Choice<string>(dlss)=="dlaa"){
+                notes.Add("插帧倍数：DLAA 下仅支持 NVIDIA DLSS 插帧。RTX 40 或更新可选择 NVIDIA DLSS 插帧，或改用 DLSS 超分档位以使用其他支持的插帧方式。");
+            }else{
+                string action=amd?enableUpscaling+"，再选择 2X。":
+                    rtx?enableUpscaling+"，再选显卡支持的插帧技术和倍数。":"需切换到显卡和兼容层支持的超分与插帧技术。";
+                notes.Add("插帧倍数：当前未开启兼容的超分，插帧保持关闭。"+action);
+            }
+        }else if(fsr){
+            notes.Add("更高插帧倍数：当前 FSR 最多 2X。要用更高倍数，需支持该倍数的显卡和 NVIDIA DLSS 插帧。");
+        }
+        if(unavailableGroups.Count>0)
+            notes.Add(String.Join("、",unavailableGroups)+"：部分选项未获当前兼容层支持。"+upgrade);
+        SetGraphicsNotice("GraphicsLocks",String.Join("\n",notes));
+    }
+    void SetGraphicsNotice(string name,string text){
+        var notice=Find<TextBlock>(name);
+        notice.Text=text;
+        notice.Visibility=text==""?Visibility.Collapsed:Visibility.Visible;
     }
     void RefreshState(){
-        bool g=File.Exists(GameFile());
+        bool hasGame=File.Exists(GameFile()),larp=UsesLarp;
         bool occupied=runtime!=null&&runtime.IsBusy;
-        launch.IsEnabled=binary.Usable&&g&&!updating&&!occupied;
-        precompile.IsEnabled=binary.Usable&&g&&!updating&&!occupied&&(!capabilities.Known||capabilities.CommandProblem("preload",true)=="");update.IsEnabled=!updating&&!occupied;
-        Find<Button>("RollbackVersion").IsEnabled=!updating&&!occupied&&File.Exists(VictoryUpdater.RollbackPath);
-        Find<Button>("SelectRelease").IsEnabled=!updating&&!occupied;
-        Find<Button>("CancelUpdate").IsEnabled=updating&&!vccUpdating&&updateWorker!=null;
-        Find<Button>("CancelVccUpdate").IsEnabled=updating&&vccUpdating&&updateWorker!=null;
+        bool idle=!updating&&!occupied,darnerActions=idle&&!larp;
+        precompile.IsEnabled=darnerActions&&binary.Usable&&hasGame&&(!capabilities.Known||capabilities.CommandProblem("preload",true)=="");
+        Find<Button>("RollbackVersion").IsEnabled=darnerActions&&File.Exists(VictoryUpdater.RollbackPath);
+        Find<Button>("SelectRelease").IsEnabled=darnerActions;
+        bool canCancel=updating&&updateWorker!=null;
+        Find<Button>("CancelUpdate").IsEnabled=canCancel&&!vccUpdating;
+        Find<Button>("CancelVccUpdate").IsEnabled=canCancel&&vccUpdating;
         Find<Button>("ClearShaders").IsEnabled=!updating;
-        Find<Button>("UpdateVcc").IsEnabled=!updating&&!occupied;
+        Find<Button>("UpdateVcc").IsEnabled=idle;
         Find<TextBox>("VccRepo").IsEnabled=!updating;
+        update.IsEnabled=layerChoice.IsEnabled=idle;
+        Find<FrameworkElement>("LarpGraphicsFields").IsEnabled=idle;
+        Find<Button>("CheckCapabilities").IsEnabled=idle;
         if(runtime!=null){taskStatus.Text=runtime.Summary;taskStatus.Foreground=UiStyle.Brush(occupied||updating?"#E7BB79":"#A8E05F");cacheStatus.Text=cacheNotice;Find<TextBlock>("TasksSummary").Text=runtime.Summary;}
         placeholder.Visibility=String.IsNullOrEmpty(game.Text)?Visibility.Visible:Visibility.Collapsed;
-        versionLabel.Text=binary.Verified?(binary.Darner?"Darner ":"VIctory ")+binary.Tag:binary.Usable?"手动版本（未识别）":"未安装";
-        badge.Text=binary.Verified?"● SHA-256 校验通过":binary.Usable?(binary.UserTrusted?"● 手动版本 · 已确认":"● 手动版本 · 待确认"):"● 兼容层不可用";
-        badge.Foreground=UiStyle.Brush(binary.Verified?"#A8E05F":"#F2A077");
-        status.Foreground=UiStyle.Brush(binary.Usable&&g?"#B0D98A":"#D7AF79");
-        status.Text=!binary.Usable?binary.Error+" · 可点击更新兼容层。":g?"已检测到游戏主程序 · 画质设置已独立保存在启动器。":"请选择自己的游戏数据目录后启动。";
+        const string chooseGame="请选择自己的游戏数据目录后启动。";
+        bool verified,usable;
+        string gameStatus;
+        if(larp){
+            verified=usable=larpProblem=="";
+            versionLabel.Text=verified?"Larp "+LarpLayer.Release:"Larp 待验证";
+            badge.Text=verified?"● Larp SHA-256 校验通过":"● Larp 需要安装或验证";
+            gameStatus=!usable?larpProblem:hasGame?"已检测到游戏主程序 · 可在 VCC 画质页设置 Larp。":chooseGame;
+            if(usable&&hasGame&&larpSaveStatus!="")gameStatus+="\n"+larpSaveStatus;
+        }else{
+            verified=binary.Verified;usable=binary.Usable;
+            versionLabel.Text=verified?(binary.Darner?"Darner ":"VIctory ")+binary.Tag:usable?"手动版本（未识别）":"未安装";
+            badge.Text=verified?"● SHA-256 校验通过":usable?(binary.UserTrusted?"● 手动版本 · 已确认":"● 手动版本 · 待确认"):"● 兼容层不可用";
+            gameStatus=!usable?binary.Error+" · 可点击更新兼容层。":hasGame?"已检测到游戏主程序 · 画质设置已独立保存在启动器。":chooseGame;
+        }
+        badge.Foreground=UiStyle.Brush(verified?"#A8E05F":"#F2A077");
+        status.Foreground=UiStyle.Brush(usable&&hasGame?"#B0D98A":"#D7AF79");
+        status.Text=gameStatus;
     }
     LauncherPreferences CapturePreferences(){
-        return new LauncherPreferences{GameDirectory=game.Text.Trim(),CacheDirectory=CacheLocation.OverrideDirectory,ConsoleMode=Choice<string>(console),Resolution=GraphicsOptions.Resolutions[seriesXRes],SeriesSOutput=seriesSOutput,Dlss=Choice<string>(dlss),FrameType=Choice<string>(fgType),FrameCount=Choice<int>(framegen),Fps=Choice<string>(fps),Preload=preload.IsChecked==true,MouseKeyboard=mnk.IsChecked==true,AutoGraphics=autoGraphics};
+        var p=new LauncherPreferences{GameDirectory=game.Text.Trim(),CacheDirectory=CacheLocation.OverrideDirectory,ConsoleMode=Choice<string>(console),Resolution=GraphicsOptions.Resolutions[seriesXRes],SeriesSOutput=seriesSOutput,Dlss=Choice<string>(dlss),FrameType=Choice<string>(fgType),FrameCount=Choice<int>(framegen),Fps=Choice<string>(fps),Preload=preload.IsChecked==true,MouseKeyboard=mnk.IsChecked==true,AutoGraphics=autoGraphics};
+        CaptureLayerOptions(p);
+        p.DarnerRigRows=new Dictionary<string,string>(darnerRigRows);
+        return p;
     }
     void ApplyPreferences(LauncherPreferences p){
+        Select(layerChoice,p.CompatibilityLayer);Select(larpConsole,p.LarpConsoleMode);
+        SetLarpGraphics(p.LarpGraphics);
         autoGraphics=p.AutoGraphics;game.Text=p.GameDirectory??"";seriesXRes=Math.Max(0,Array.IndexOf(GraphicsOptions.Resolutions,p.Resolution));seriesSOutput=p.SeriesSOutput;
         Select(console,p.ConsoleMode);Select(dlss,p.Dlss);
         Select(fgType,p.FrameType);Select(fps,p.Fps);Select(framegen,p.FrameCount);
         preload.IsChecked=p.Preload;mnk.IsChecked=p.MouseKeyboard;
+        SetDarnerOptions(p);
     }
     void QueueSave(){if(busy||testMode||saveTimer==null)return;saveTimer.Stop();saveTimer.Start();}
     void SavePreferences(){if(!testMode){if(preferencesLocked)throw new InvalidOperationException("配置保护已启用，请先检查或移走不兼容的原配置，再重启。");CapturePreferences().Save(LauncherPreferences.PathName);}}
@@ -280,9 +413,13 @@ sealed partial class LauncherWindow {
             }
         }catch(Exception e){Error(e.Message);}
     }
-    bool Running(){return (runtime!=null&&runtime.OwnActive)||RuntimeProcess.Any();}
+    bool Running(){return (runtime!=null&&runtime.OwnActive)||(!testMode&&RuntimeProcess.Any());}
     bool ConfirmBinary(){
-        RefreshBinary();if(!binary.Usable){Error(binary.Error);return false;}
+        RefreshBinary();
+        if(!binary.Usable){
+            Error(binary.Error+"。\n\n请通过「更新兼容层」安装，或把可信的 darner.exe 放到 GTA6Launcher.exe 同一目录。");
+            return false;
+        }
         if(binary.CanRun)return true;
         string displayedHash=binary.Hash;
         if(ModernDialog.Show(window,"检测到手动放入的 "+Path.GetFileName(Program.Exe)+"。文件结构有效，尚未与发布记录匹配。请确认文件来自可信发布页。\n\nSHA-256: "+binary.Hash+"\n\n确认后允许使用此文件？","确认手动版本",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)return false;
@@ -291,22 +428,42 @@ sealed partial class LauncherWindow {
         VictoryUpdater.TrustManual(displayedHash,binary.Darner);RefreshBinary();
         return binary.CanRun&&VictoryUpdater.EqualHash(displayedHash,binary.Hash);
     }
-    void UpdateLatest(){CheckReleases(false);}
+    void UpdateLatest(){if(UsesLarp)OpenUrl();else CheckReleases(false);}
     void Launch(){
         try{
-            if(updating||Running()){runtime.Refresh();runtime.Show();return;}
-            if(!File.Exists(GameFile())||!ConfirmBinary())return;
+            if(updating){Error((vccUpdating?"VCC 启动器":"兼容层")+"正在更新或查询版本，请等操作完成后再启动。");return;}
+            runtime.Refresh();
+            if(runtime.IsBusy){Error("已有游戏或兼容层任务，暂时不能启动。\n\n"+runtime.Summary+"\n\n请等待任务结束，或到「运行任务」核对。");return;}
+            string directory=game.Text.Trim(),gameFile=GameFile();
+            if(directory==""){Error("尚未选择游戏目录。请点击「浏览目录」，选择包含 "+Program.GameName+" 的文件夹。");return;}
+            if(!Directory.Exists(directory)){Error("当前游戏目录不存在或无法访问：\n"+directory+"\n\n请点击「浏览目录」重新选择。");return;}
+            if(!File.Exists(gameFile)){Error("当前游戏目录中找不到 "+Program.GameName+"：\n"+directory+"\n\n请确认游戏文件已解压完整，然后选择包含该 EXE 的文件夹。");return;}
+            if(UsesLarp){
+                RefreshBinary();
+                if(larpProblem!=""){Error(larpProblem);return;}
+                var graphics=CaptureLarpGraphics();
+                string configuredUpscaler=graphics.NeedsConfiguredUpscaler?ReadLarpPictureSettings().Upscaler:"";
+                string problem=LarpLaunchProblem(graphics,configuredUpscaler);
+                if(problem!=""){Error(problem);return;}
+                SavePreferences();
+                if(!testMode)PrepareLarpSaves(gameFile);
+                runtime.StartLarp(Path.GetFullPath(gameFile),Choice<string>(larpConsole),graphics);
+                return;
+            }
+            if(capabilityLoading){Error("正在检测兼容层，请稍候再启动。");return;}
+            if(!ConfirmBinary())return;
             if(autoGraphics&&!testMode){hardware=HardwareProfile.Detect();Defaults();}
             var selected=CapturePreferences();
+            if(selected.ConsoleMode=="series-s"&&selected.SeriesSOutput=="4k"&&selected.Dlss!="off"&&!binary.HasDarnerOptions){Error("Series S 4K 输出需要 Darner "+DarnerOptions.Release+"。请更新兼容层，或改用 1440P / 1080P。");return;}
             if(selected.FrameType=="fsr4"&&ModernDialog.Show(window,"当前选择 PC FSR / FSR 4 实验模式。此模式不能保证在 AMD 或其他显卡上正常运行；出现异常请恢复本机自动推荐。是否继续？","实验性图形模式",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
             if(!EnsureCapabilities("play",selected))return;
             if(!EnsureGameComponents(selected))return;
-            string cwd=Path.GetDirectoryName(Path.GetFullPath(GameFile()));
+            string cwd=Path.GetDirectoryName(Path.GetFullPath(gameFile));
             if(!PrepareLayer(cwd))return;
             SavePreferences();
             // Upstream F1 menu can override CLI flags. Sync only settings owned by this launcher.
-            Program.WriteSettings(Program.MenuPath(binary.Darner,cwd),selected.MenuValues(binary.Darner));
-            runtime.Start(binary,"游戏 / 启动任务",selected.Arguments(GameFile(),binary.Darner),cwd,true,null);
+            Program.WriteSettings(Program.MenuPath(binary.Darner,cwd),selected.MenuValues(binary.Darner,binary.HasDarnerOptions,DarnerOptions.PcFsr(selected.FrameType,hardware,binary.HasDarnerOptions)));
+            runtime.Start(binary,"游戏 / 启动任务",selected.Arguments(gameFile,binary.Darner,binary.HasDarnerOptions),cwd,true,null);
         }catch(Exception e){Error(e.Message);}
     }
     bool PrepareLayer(string cwd){
@@ -315,8 +472,23 @@ sealed partial class LauncherWindow {
         if(binary.Darner)Program.MigrateDarnerData(exe,cwd);
         return true;
     }
+    void PrepareLarpSaves(string gameFile){
+        try{
+            string source=SharedSaves.Prepare(gameFile,Running);
+            larpSaveStatus=source==""?"尚未验证 Darner 存档 · Larp 使用当前存档目录。":"已与 Darner 共用存档："+source;
+        }catch(Exception e){
+            larpSaveStatus="存档共享未建立："+e.Message.Split('\n')[0];
+            throw;
+        }finally{RefreshState();}
+    }
+    void CheckLarpSavesOnSelection(){
+        if(!UsesLarp||testMode||preferencesLocked||larpProblem!=""||updating||Running())return;
+        string gameFile=GameFile();
+        if(!File.Exists(gameFile))return;
+        try{PrepareLarpSaves(gameFile);}catch{/* Status remains visible; Launch reports the same error. */}
+    }
     bool EnsureGameComponents(LauncherPreferences p){
-        var files=GraphicsFiles.Detect(CacheLocation.WorkingDirectory(game.Text.Trim()),p,hardware,binary.Darner);
+        var files=GraphicsFiles.Detect(CacheLocation.WorkingDirectory(game.Text.Trim()),p,hardware,binary.Darner,binary.HasDarnerOptions);
         var missing=new List<string>();
         foreach(var file in files)if(file.Required&&!file.Present)missing.Add(file.Name+"："+String.Join(", ",file.Missing));
         if(missing.Count==0)return true;
@@ -324,6 +496,7 @@ sealed partial class LauncherWindow {
         return false;
     }
     void Precompile(){
+        if(UsesLarp)return;
         try{
             if(updating||Running()){runtime.Refresh();runtime.Show();return;}
             if(!File.Exists(GameFile())){Error("请先选择有效的游戏目录。");return;}
@@ -334,16 +507,20 @@ sealed partial class LauncherWindow {
             if(!PrepareLayer(path))return;
             var loc=CacheLocation.Resolve(path,binary);
             var record=BeginCacheRecord("preload",loc,path);
-            runtime.Start(binary,"全量预编译着色器","preload "+Program.Quote(path.TrimEnd('\\'))+" --all",path,true,delegate{
+            runtime.Start(binary,"全量预编译着色器","preload "+Program.Quote(path.TrimEnd('\\'))+" --all"+(binary.HasDarnerOptions?DarnerOptions.LanguageArg(Choice<string>(darnerLanguage)):""),path,true,delegate{
                 if(File.Exists(GameFile())&&String.Equals(path,Path.GetDirectoryName(Path.GetFullPath(GameFile())),StringComparison.OrdinalIgnoreCase))Launch();
                 else Error("游戏目录已改变，为避免启动错误游戏，未自动启动。");
             },delegate(int code,bool stopped,CompileProgress progress){FinishCacheRecord(record,code,stopped,progress);});
         }catch(Exception e){Error(e.Message);}
     }
-    void OpenData(){try{string home=Program.DataHome(binary.Darner,CacheLocation.WorkingDirectory(game.Text.Trim()));Directory.CreateDirectory(home);Process.Start("explorer.exe",Program.Quote(home));}catch(Exception e){Error(e.Message);}}
+    void OpenData(){try{string home=UsesLarp?LarpLayer.Data:Program.DataHome(binary.Darner,CacheLocation.WorkingDirectory(game.Text.Trim()));Directory.CreateDirectory(home);Process.Start("explorer.exe",Program.Quote(home));}catch(Exception e){Error(e.Message);}}
     void OpenProgramFolder(){try{Process.Start("explorer.exe",Program.Quote(AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\')));}catch(Exception e){Error(e.Message);}}
     void ShowDiagnostics(){
         RefreshBinary();
+        if(UsesLarp){
+            ModernDialog.Show(window,(larpProblem==""?"Larp "+LarpLayer.Release+" · Windows NVIDIA · SHA-256 验证通过":larpProblem)+"\n\n安装："+LarpLayer.Root+"\n缓存："+LarpLayer.Cache+"\n存档："+LarpLayer.Data+"\n\n图形组件随完整包提供。VCC 启动日志在「运行任务」中查看。","Larp 环境诊断");
+            return;
+        }
         var view=new DiagnosticWindow(window,delegate{return game.Text.Trim();},delegate{return binary;},delegate{return hardware;},delegate{return updating||Running();},RunDiagnosticCommand,runtime.GameLogFolders,false,CapturePreferences);
         view.ShowDialog();
     }
@@ -353,7 +530,7 @@ sealed partial class LauncherWindow {
             string name,description;
             switch(cmd){
                 case "get-dlss":name="下载 NVIDIA DLSS";description="调用上游 get-dlss，从 NVIDIA 的发布源获取图形组件（约 70 MB，实际大小以版本为准）。";break;
-                case "get-fsr":name="下载 AMD FSR 3";description="调用上游 get-fsr，从 AMD 的发布源获取 FSR 3 插帧组件（约 30 MB）。";break;
+                case "get-fsr":name="下载 AMD FidelityFX";description="调用上游 get-fsr，从 AMD 的发布源获取当前版本所需的 FSR 组件。";break;
                 case "get-d3d12":name="下载 D3D12 组件";description="调用上游 get-d3d12，从 NuGet 下载 D3D12 Agility SDK（约 22 MB）；Windows 11 通常不必额外安装。";break;
                 case "upscaler-check":name="检测 NVIDIA DLSS";description="调用上游 upscaler-check，不进入游戏；检查 SDK 加载与硬件支持。不会自动下载组件。";break;
                 default:throw new InvalidOperationException("不支持的诊断命令。");
@@ -372,7 +549,7 @@ sealed partial class LauncherWindow {
     PerformanceReport perfReport;
     string perfPath="";
     internal const string VideoDemoUrl="https://www.bilibili.com/video/BV1s61XzRENf";
-    const string DomesticShareUrl="https://pan.quark.cn/s/c53acbc13f3a";
+    const string DomesticShareUrl="https://pan.quark.cn/s/eef83650800d";
     internal const string MagnetShareUri="magnet:?xt=urn:btih:465d6a0eac381e68ca77115f44f19f0c968b9590&tr=udp://open.tracker.cl:1337/announce";
     void On(string name,Action action){Find<Button>(name).Click+=delegate{action();};}
     void WireNavigation(){
@@ -389,12 +566,13 @@ sealed partial class LauncherWindow {
         Find<Button>("LoadPreset").Click+=delegate{LoadPreset();};
         Find<Button>("OpenWindowsMemory").Click+=delegate{try{Process.Start("SystemPropertiesPerformance.exe");}catch(Exception e){Error(e.Message);}};
         Find<Button>("OpenTaskLogs").Click+=delegate{try{runtime.OpenLogs(false);}catch(Exception e){Error(e.Message);}};
-        Find<Button>("OpenGameLogs").Click+=delegate{try{runtime.OpenLogs(true);}catch(Exception e){Error(e.Message);}};
-        Find<Button>("HistoryReleases").Click+=delegate{try{Process.Start(VictoryUpdater.LoadSource()+"/releases");}catch(Exception e){Error(e.Message);}};
+        Find<Button>("OpenGameLogs").Click+=delegate{try{if(UsesLarp)runtime.OpenLogs(false);else runtime.OpenLogs(true);}catch(Exception e){Error(e.Message);}};
+        Find<Button>("HistoryReleases").Click+=delegate{try{Process.Start(UsesLarp?LarpLayer.Releases:VictoryUpdater.LoadSource()+"/releases");}catch(Exception e){Error(e.Message);}};
         Find<Button>("SelectRelease").Click+=delegate{CheckReleases(true);};
         Find<Button>("RollbackVersion").Click+=delegate{RollbackVersion();};
         On("CancelUpdate",CancelCurrentUpdate);On("CancelVccUpdate",CancelCurrentUpdate);
-        Find<Button>("CheckCapabilities").Click+=delegate{if(!updating&&!Running()&&ConfirmBinary()){capabilities=new VictoryCapabilities();StartCapabilityProbe();}};
+        Find<Button>("CheckCapabilities").Click+=delegate{if(updating||Running())return;if(UsesLarp){RefreshBinary();return;}if(ConfirmBinary()){capabilities=new VictoryCapabilities();StartCapabilityProbe();}};
+        On("OpenLarpFolder",delegate{try{Directory.CreateDirectory(LarpLayer.Root);Process.Start("explorer.exe",Program.Quote(LarpLayer.Root));}catch(Exception e){Error(e.Message);}});
         Find<Button>("ExportSettings").Click+=delegate{ExportSettings();};
         Find<Button>("ImportSettings").Click+=delegate{ImportSettings();};
         Find<Button>("OpenPrefs").Click+=delegate{try{SavePreferences();Process.Start("notepad.exe",Program.Quote(LauncherPreferences.PathName));}catch(Exception e){Error(e.Message);}};
@@ -425,8 +603,8 @@ sealed partial class LauncherWindow {
     void RefreshGraphicsComponents(){
         var label=Find<TextBlock>("ComponentsStatus");
         try{
-            var list=GraphicsFiles.Detect(CacheLocation.WorkingDirectory(game.Text.Trim()),CapturePreferences(),hardware,binary.Darner);
-            label.Text="DLSS： "+list[0].Status+"    |    FSR 3： "+list[1].Status;
+            var list=GraphicsFiles.Detect(CacheLocation.WorkingDirectory(game.Text.Trim()),CapturePreferences(),hardware,binary.Darner,binary.HasDarnerOptions);
+            label.Text="DLSS： "+list[0].Status+"    |    "+list[1].Name+"： "+list[1].Status;
             label.ToolTip="按当前画质及上游搜索顺序检测（不代表实际运行能力）";
             foreach(var file in list)label.ToolTip+="\n"+file.Name+"："+(file.Required?file.Directory:"当前未使用，无需安装。");
         }catch{label.Text="图形组件：无法读取";}
@@ -444,10 +622,19 @@ sealed partial class LauncherWindow {
     }
     void ApplyGraphicsOnly(LauncherPreferences p){
         p.GameDirectory=game.Text??"";p.Preload=preload.IsChecked==true;p.MouseKeyboard=mnk.IsChecked==true;
+        CaptureLayerOptions(p);
         ApplyAndRefresh(p);QueueSave();
     }
+    void CaptureLayerOptions(LauncherPreferences p){
+        p.CompatibilityLayer=Choice<string>(layerChoice);
+        p.LarpConsoleMode=Choice<string>(larpConsole);
+        p.LarpGraphics=CaptureLarpGraphics();
+        ReadDarnerOptions(p);
+    }
     void ApplyAndRefresh(LauncherPreferences p){
-        bool old=busy;busy=true;try{ApplyPreferences(p);}finally{busy=old;}UpdateOptions();
+        bool old=busy,wasLarp=UsesLarp;busy=true;try{ApplyPreferences(p);}finally{busy=old;}UpdateOptions();
+        if(wasLarp!=UsesLarp)RefreshBinary();
+        else RefreshLayerUi();
     }
     static string CustomPresetPath{get{return Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"custom-preset.json");}}
     void SavePreset(){
@@ -531,6 +718,13 @@ sealed partial class LauncherWindow {
 
 
     void ShowCache(){
+        if(UsesLarp){
+            try{
+                if(!Directory.Exists(LarpLayer.Cache)){ModernDialog.Show(window,"Larp 将在首次启动时创建缓存。\n\n"+LarpLayer.Cache,"Larp 缓存");return;}
+                Process.Start("explorer.exe",Program.Quote(LarpLayer.Cache));
+            }catch(Exception e){Error(e.Message);}
+            return;
+        }
         RefreshBinary();
         cacheWindow=new CacheWindow(window,delegate{return game.Text.Trim();},delegate{return binary;},delegate{return updating||Running();},ClearCache,Precompile,ValidateCacheDirectory,SetCacheDirectory);
         try{cacheWindow.ShowDialog();}finally{cacheWindow=null;RefreshCacheNotice();RefreshState();}
@@ -583,7 +777,7 @@ sealed partial class LauncherWindow {
     void OpenDomesticShare(){
         try{Process.Start(new ProcessStartInfo(DomesticShareUrl){UseShellExecute=true});}catch(Exception e){Error("无法打开国内网盘："+e.Message);}
     }
-    void OpenUrl(){try{Process.Start(VictoryUpdater.LoadSource()+"/releases/latest");}catch(Exception e){Error(e.Message);}}
+    void OpenUrl(){try{Process.Start(UsesLarp?LarpLayer.Releases:VictoryUpdater.LoadSource()+"/releases/latest");}catch(Exception e){Error(e.Message);}}
     void Error(string m){ModernDialog.Show(window,m,"Victory Control Center",MessageBoxButton.OK,MessageBoxImage.Warning);}
     internal int Run(bool test){
         var app=new Application{ShutdownMode=test?ShutdownMode.OnLastWindowClose:ShutdownMode.OnExplicitShutdown};

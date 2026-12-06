@@ -43,6 +43,7 @@ sealed class VictoryCapabilities {
     internal static string Help(string exe,string args,bool isolate,string cwd=null){
         var start=Probe(exe,args,cwd??Path.GetDirectoryName(exe));
         if(isolate)IsolateDarnerHome(start);
+        start.EnvironmentVariables["DARNER_MENU_LANGUAGE"]="en";
         string stderr;
         return ReadProbe(start,4000,out stderr)+"\n"+stderr;
     }
@@ -90,7 +91,7 @@ sealed class VictoryCapabilities {
         if(!Known)return Error==""?"无法确认 play 命令。":Error;
         var missing=new List<string>();
         if(p.ConsoleMode=="series-s"&&!Flag("--series-s"))missing.Add("--series-s");
-        foreach(var x in new[]{new[]{"--res",p.Resolution},new[]{"--dlss",p.Dlss},new[]{"--fg-type",p.FrameType},new[]{"--fps",p.Fps}})
+        foreach(var x in new[]{new[]{"--res",p.Resolution},new[]{"--dlss",p.Dlss},new[]{"--fg-type",GraphicsOptions.DarnerFrameType(p.FrameType)},new[]{"--fps",p.Fps}})
             if(!Value(x[0],x[1]))missing.Add(x[0]+" "+x[1]);
         if(p.FrameCount>0&&!Flag("--framegen"))missing.Add("--framegen");
         if(p.Preload&&!Flag("--preload"))missing.Add("--preload");

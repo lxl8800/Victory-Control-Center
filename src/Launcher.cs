@@ -9,10 +9,11 @@ using System.Security.Cryptography;
 
 [assembly: System.Reflection.AssemblyTitle("Victory Control Center")]
 [assembly: System.Reflection.AssemblyProduct("Victory Control Center")]
-[assembly: System.Reflection.AssemblyVersion("4.1.27.0")]
-[assembly: System.Reflection.AssemblyFileVersion("4.1.27.0")]
+[assembly: System.Reflection.AssemblyVersion(Program.VersionString)]
+[assembly: System.Reflection.AssemblyFileVersion(Program.VersionString)]
 
 static class Program {
+    internal const string VersionString="4.1.40.0";
     internal const string Release = "v2026.11.29.05";
     internal const string ExpectedHash = "80612b22a3cb76503a361caf241afd54d110c64ffc2a6e0efd9b7edb30415a3f";
     internal const string GameName = "game_scarlett_master.exe";
@@ -94,7 +95,7 @@ static class Program {
                 lines.Add(line);
             }
         }
-        foreach(var p in changes) lines.Add(p.Key+"="+p.Value);
+        foreach(var p in changes) if(p.Value!=null)lines.Add(p.Key+"="+p.Value);
         return String.Join(Environment.NewLine,lines.ToArray())+Environment.NewLine;
     }
     internal static void WriteSettings(string path, Dictionary<string,string> changes) {
@@ -125,7 +126,7 @@ static class Program {
         }
         if(args.Length>0 && (args[0]=="--check"||args[0]=="--source-test")) {
             if(args[0]=="--check"&&!VictoryUpdater.Inspect(Exe).Usable) return 2;
-            if(!LauncherPreferences.Test()) return 6;
+            if(!LauncherPreferences.Test()||!DarnerOptions.Test()||!LarpLayer.Test()||!SharedSaves.Test()) return 6;
             if(!CompileProgress.Test()) return 7;
             if(!HardwareProfile.Test()) return 8;
             if(!CacheHistory.Test()) return 9;

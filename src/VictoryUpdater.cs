@@ -10,6 +10,7 @@ sealed class VictoryBinary {
     public bool Usable, Verified, UserTrusted, Darner;
     public string Hash="", Tag="", Error="";
     internal bool CanRun { get { return Usable&&(Verified||UserTrusted); } }
+    internal bool HasDarnerOptions { get { return CanRun&&Darner&&VictoryUpdater.EqualHash(Hash,DarnerOptions.Hash); } }
     internal bool Matches(VictoryBinary other){
         return other!=null&&Usable&&other.Usable&&Darner==other.Darner&&VictoryUpdater.EqualHash(Hash,other.Hash);
     }
@@ -20,12 +21,14 @@ sealed class VictoryRelease {
     internal bool CanDownload { get { return !String.IsNullOrEmpty(Url); } }
 }
 static class VictoryUpdater {
-    internal const string Repo="https://codefloe.com/TrustNo1/Darner";
+    internal const string Repo="https://git.gtahub.st/TrustNo1/Darner";
+    const string PreviousRepo="https://codefloe.com/TrustNo1/Darner";
+    const string CodebergRepo="https://codeberg.org/TrustNo1-Coder/Darner";
     static string SourcePath { get { return Path.Combine(Path.GetDirectoryName(Program.ShellPath),"darner-release-source.txt"); } }
     internal static string NormalizeSource(string input){
         Uri uri;
-        var match=Regex.Match((input??"").Trim(),@"\Ahttps://(codefloe\.com|codeberg\.org|github\.com)/([a-z0-9_][a-z0-9_.-]{0,99})/([a-z0-9_][a-z0-9_.-]{0,99})(?:/releases(?:/latest)?)?/?\z",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
-        if(!match.Success||!Uri.TryCreate(match.Value,UriKind.Absolute,out uri))throw new InvalidDataException("请输入 CodeFloe、Codeberg 或 GitHub 的 HTTPS 仓库或发布页地址，例如：\n"+Repo+"/");
+        var match=Regex.Match((input??"").Trim(),@"\Ahttps://(git\.gtahub\.st|codefloe\.com|codeberg\.org|github\.com)/([a-z0-9_][a-z0-9_.-]{0,99})/([a-z0-9_][a-z0-9_.-]{0,99})(?:/releases(?:/latest)?)?/?\z",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
+        if(!match.Success||!Uri.TryCreate(match.Value,UriKind.Absolute,out uri))throw new InvalidDataException("请输入 GTA HUB、CodeFloe、Codeberg 或 GitHub 的 HTTPS 仓库或发布页地址，例如：\n"+Repo+"/");
         string name=match.Groups[3].Value;
         if(name.EndsWith(".git",StringComparison.OrdinalIgnoreCase))name=name.Substring(0,name.Length-4);
         string source="https://"+uri.Host+"/"+match.Groups[2].Value+"/"+name;
@@ -36,7 +39,10 @@ static class VictoryUpdater {
         return (repository.Host=="github.com"?"https://api.github.com/repos":repository.GetLeftPart(UriPartial.Authority)+"/api/v1/repos")+repository.AbsolutePath+"/releases";
     }
     internal static string LoadSource(){
-        try{if(File.Exists(SourcePath))return NormalizeSource(File.ReadAllText(SourcePath));}catch{}
+        try{if(File.Exists(SourcePath)){
+            string source=NormalizeSource(File.ReadAllText(SourcePath));
+            if(!String.Equals(source,PreviousRepo,StringComparison.OrdinalIgnoreCase)&&!String.Equals(source,CodebergRepo,StringComparison.OrdinalIgnoreCase))return source;
+        }}catch{}
         return Repo;
     }
     internal static void SaveSource(string source){
@@ -88,6 +94,7 @@ static class VictoryUpdater {
             if(!b.Usable){b.Error="文件不是有效的 Windows x64 EXE";return b;}
             if(EqualHash(b.Hash,Program.DarnerHash)){b.Verified=true;b.Darner=true;b.Tag=Program.DarnerRelease;return b;}
             if(EqualHash(b.Hash,Program.CurrentDarnerHash)){b.Verified=true;b.Darner=true;b.Tag=Program.CurrentDarnerRelease;return b;}
+            if(EqualHash(b.Hash,DarnerOptions.Hash)){b.Verified=true;b.Darner=true;b.Tag=DarnerOptions.Release;return b;}
             if(EqualHash(b.Hash,Program.ExpectedHash)){b.Verified=true;b.Darner=false;b.Tag=Program.Release;return b;}
             try {
                 if(File.Exists(RecordPath)){
@@ -229,12 +236,13 @@ static class VictoryUpdater {
         else File.Move(temp,destination);
     }
     internal static bool TestReleaseParsing(){
-        const string old="https://codeberg.org/TrustNo1-Coder/Darner";
+        const string old=CodebergRepo;
         if(NormalizeSource("  "+Repo+"/  ")!=Repo||NormalizeSource(Repo+"/releases")!=Repo||NormalizeSource(old+"/releases/latest")!=old||
-           ReleasesEndpoint(Repo)!="https://codefloe.com/api/v1/repos/TrustNo1/Darner/releases"||
+           ReleasesEndpoint(Repo)!="https://git.gtahub.st/api/v1/repos/TrustNo1/Darner/releases"||
+           ReleasesEndpoint(PreviousRepo)!="https://codefloe.com/api/v1/repos/TrustNo1/Darner/releases"||
            ReleasesEndpoint(old)!="https://codeberg.org/api/v1/repos/TrustNo1-Coder/Darner/releases"||
            ReleasesEndpoint("https://github.com/user/Darner.git")!="https://api.github.com/repos/user/Darner/releases")return false;
-        foreach(string invalid in new[]{"http://codefloe.com/TrustNo1/Darner","https://codefloe.com.evil.example/TrustNo1/Darner","https://codefloe.com:443/TrustNo1/Darner","https://user@codefloe.com/TrustNo1/Darner","https://codefloe.com/TrustNo1/%2e%2e","https://codefloe.com/TrustNo1/Darner?x=1"}){
+        foreach(string invalid in new[]{"https://git.gtahub.st.evil.example/TrustNo1/Darner","http://codefloe.com/TrustNo1/Darner","https://codefloe.com.evil.example/TrustNo1/Darner","https://codefloe.com:443/TrustNo1/Darner","https://user@codefloe.com/TrustNo1/Darner","https://codefloe.com/TrustNo1/%2e%2e","https://codefloe.com/TrustNo1/Darner?x=1"}){
             try{NormalizeSource(invalid);return false;}catch(InvalidDataException){}
         }
         string url=Repo+"/releases/download/v-test/"+Asset;
@@ -263,10 +271,12 @@ static class VictoryUpdater {
             string previousState=Program.TestState;
             try{
                 Program.TestState=Path.Combine(root,"source-state");
-                const string moved="https://codeberg.org/TrustNo1-Coder/Darner";
+                const string moved="https://github.com/example/Darner";
                 if(LoadSource()!=Repo)return 25;
                 SaveSource(moved+"/releases/latest");if(LoadSource()!=moved)return 26;
                 SaveSource(Repo+"/");if(LoadSource()!=Repo)return 27;
+                SaveSource(PreviousRepo+"/releases");if(LoadSource()!=Repo)return 28;
+                SaveSource(CodebergRepo+"/releases/latest");if(LoadSource()!=Repo)return 29;
             }finally{Program.TestState=previousState;}
             var original=Inspect(Program.Exe);if(!original.Usable)return 11;
             string copy=Path.Combine(root,"manual.exe");File.Copy(Program.Exe,copy);

@@ -1,4 +1,4 @@
-Victory Control Center（VCC）使用说明（4.1.40）
+Victory Control Center（VCC）使用说明（4.1.41）
 =====================================
 
 VCC 是用于配置和运行 Darner（原 VIctory-NVIDIA）与 Larp 兼容层的 Windows 图形工具。它可以保留游戏路径、
@@ -36,6 +36,8 @@ VCC 不附带游戏数据，也不是 Rockstar、NVIDIA、AMD 或 Darner 上游�
 - VCC 切换或启动 Larp 时会检查是否可以共用可信 Darner 的 saves 和 storage。遇到独立进度会保留并提示。
   两边画质和缓存各自保存在原目录。切换前请退出当前游戏。
   启动和编译日志可在「运行任务」查看。
+- Larp 优先使用 VCC 同目录的 nvidia-sdk\Streamline\bin\x64 中的 DLSS 超分和插帧模型。
+  两个所需 DLL 有缺失时读取 Larp\bin\dlss。「环境诊断」显示启动时会使用的目录。
 - Larp 暂不支持全量预编译。每次启动先等已知管线预热，进游戏跑几次常玩的区域可补编遇到的管线。
 
 二、首次使用

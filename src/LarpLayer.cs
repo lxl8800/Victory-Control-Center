@@ -74,6 +74,14 @@ static class LarpLayer {
     internal static string Data {get{return Path.Combine(Root,"data");}}
     internal static string Logs {get{return Path.Combine(Root,"logs");}}
 
+    static bool HasDlssModels(string path){
+        return File.Exists(Path.Combine(path,"nvngx_dlss.dll"))&&File.Exists(Path.Combine(path,"nvngx_dlssg.dll"));
+    }
+    internal static string DlssDirectory(string root){
+        string shared=Path.Combine(Path.GetDirectoryName(Path.GetFullPath(root)),"nvidia-sdk","Streamline","bin","x64");
+        return HasDlssModels(shared)?shared:Path.Combine(root,"bin","dlss");
+    }
+
     internal static string Inspect(){return Inspect(Root);}
     static string Inspect(string root){
         string bin=Path.Combine(root,"bin"),exe=Path.Combine(bin,"larp.exe");
@@ -82,8 +90,10 @@ static class LarpLayer {
             if(!VictoryUpdater.IsWin64Exe(exe))return "Larp 文件不是有效的 Windows x64 EXE。";
             if(new FileInfo(exe).Length!=NvidiaSize||!VictoryUpdater.EqualHash(VictoryUpdater.HashFile(exe),NvidiaHash))
                 return "Larp 文件与已适配的 "+Release+" Windows NVIDIA 发布哈希不符。";
-            foreach(string folder in new[]{"D3D12","shader-replace","dlss","fsr"})
+            foreach(string folder in new[]{"D3D12","shader-replace","fsr"})
                 if(!Directory.Exists(Path.Combine(bin,folder)))return "Larp 安装不完整，缺少 Larp\\bin\\"+folder+"。";
+            if(!Directory.Exists(DlssDirectory(root)))
+                return "缺少 Larp 的 DLSS 目录。请准备 Larp\\bin\\dlss 或带有超分和插帧模型的 nvidia-sdk。";
             return "";
         }catch(Exception e){return "无法验证 Larp："+e.Message;}
     }
@@ -170,7 +180,7 @@ static class LarpLayer {
         foreach(string key in inherited)info.EnvironmentVariables.Remove(key);
         info.EnvironmentVariables["LARP_CACHE_DIR"]=Path.Combine(root,"cache");
         info.EnvironmentVariables["LARP_DATA_DIR"]=Path.Combine(root,"data");
-        info.EnvironmentVariables["LARP_DLSS_PATH"]=Path.Combine(root,"bin","dlss");
+        info.EnvironmentVariables["LARP_DLSS_PATH"]=DlssDirectory(root);
         info.EnvironmentVariables["LARP_FSR_PATH"]=Path.Combine(root,"bin","fsr");
     }
     static KeyValuePair<string,string> ReadOptions(string file){
@@ -211,7 +221,8 @@ static class LarpLayer {
         return settings.TryGetValue(key,out value)&&value!="default"?value.ToLowerInvariant():fallback;
     }
     internal static bool Test(){
-        string temp=Path.Combine(Path.GetTempPath(),"VCC-Larp-"+Guid.NewGuid().ToString("N"));
+        string testRoot=Path.Combine(Path.GetTempPath(),"VCC-Larp-"+Guid.NewGuid().ToString("N"));
+        string temp=Path.Combine(testRoot,"Larp");
         Directory.CreateDirectory(temp);
         try{
             string game=Path.Combine(temp,"Game Folder",Program.GameName);
@@ -229,14 +240,22 @@ static class LarpLayer {
             if(FrameRateFromOptions(temp)!="40")return false;
             var defaults=new LarpGraphicsOptions();
             var start=StartInfo(game,"series-s",temp,defaults);
+            string bundledDlss=Path.Combine(temp,"bin","dlss");
             if(start.Arguments!="run "+Program.Quote(game)+" --execute --console series-s --stream-budget 2500 -- -skipToIIS"||
                 start.WorkingDirectory!=temp||start.EnvironmentVariables["LARP_DATA_DIR"]!=Path.Combine(temp,"data")||
                 start.EnvironmentVariables["LARP_CACHE_DIR"]!=Path.Combine(temp,"cache")||
+                start.EnvironmentVariables["LARP_DLSS_PATH"]!=bundledDlss||
                 start.EnvironmentVariables["LARP_FRAME_RATE"]!="40"||start.EnvironmentVariables.ContainsKey("LARP_RESOLUTION")||Inspect(temp)=="")return false;
+            string sharedDlss=Path.Combine(testRoot,"nvidia-sdk","Streamline","bin","x64");
+            Directory.CreateDirectory(sharedDlss);
+            File.WriteAllText(Path.Combine(sharedDlss,"nvngx_dlss.dll"),"SR fixture");
+            if(DlssDirectory(temp)!=bundledDlss)return false;
+            File.WriteAllText(Path.Combine(sharedDlss,"nvngx_dlssg.dll"),"FG fixture");
             var graphics=new LarpGraphicsOptions{Resolution="2560x1440",Upscaler="dlss",Scale="0.6666666666666666",
                 FrameMode="mvfg:3x",TextureDetail="1 level down",FrameLimit="60"};
             start=StartInfo(game,"series-x",temp,graphics);
-            if(start.EnvironmentVariables["LARP_RESOLUTION"]!="2560x1440"||start.EnvironmentVariables["LARP_UPSCALER"]!="dlss"||
+            if(start.EnvironmentVariables["LARP_DLSS_PATH"]!=sharedDlss||
+                start.EnvironmentVariables["LARP_RESOLUTION"]!="2560x1440"||start.EnvironmentVariables["LARP_UPSCALER"]!="dlss"||
                 start.EnvironmentVariables["LARP_UPSCALER_SCALE"]!="0.6666666666666666"||
                 start.EnvironmentVariables["LARP_FRAME_GENERATOR"]!="mvfg"||start.EnvironmentVariables["LARP_FRAME_GENERATION"]!="3x"||
                 start.EnvironmentVariables["LARP_TEXTURE_DETAIL"]!="1 level down"||start.EnvironmentVariables["LARP_FRAME_RATE"]!="60")return false;
@@ -245,6 +264,6 @@ static class LarpLayer {
             try{StartInfo(game,"series-z",temp,defaults);return false;}catch(InvalidDataException){}
             File.WriteAllText(Path.Combine(temp,"options.ini"),"frame_rate = 120");
             try{StartInfo(game,"series-x",temp,defaults);return false;}catch(InvalidDataException){return true;}
-        }finally{Directory.Delete(temp,true);}
+        }finally{Directory.Delete(testRoot,true);}
     }
 }

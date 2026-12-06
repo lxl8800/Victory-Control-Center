@@ -38,6 +38,8 @@ VCC 是面向社区 [Darner（原 VIctory-NVIDIA）](https://git.gtahub.st/Trust
 - **Darner** 适合想通过 VCC 按硬件推荐画质、切换光追和单独预编译着色器的玩家。
 - **Larp** 将部分编译好的管线缓存到磁盘，并可释放对应的内存对象。系统内存只有 16 GB 时可以优先尝试 Series S，实际表现随显存、场景和画质变化。对比时请用相同输出分辨率和超分档位，并记录光追和插帧状态。[Larp 内存优化说明](https://github.com/gamingwithhomie/larp/blob/v1.1.6/docs/faq.md)
 
+VCC 启动 Larp 时优先读取同目录 `nvidia-sdk\Streamline\bin\x64` 中的 `nvngx_dlss.dll` 和 `nvngx_dlssg.dll`。两个模型都在时可共用该目录，缺少任意一个则读取 `Larp\bin\dlss`。在「环境诊断」可查看所选路径。
+
 手动替换兼容层时先退出游戏和编译任务。VCC 使用独立配置并在更新后重新检测参数。Darner 自身处理着色器缓存迁移、存档保护和渲染修复。VCC 的手动缓存迁移保留原文件。支持的 AMD 显卡可在「图形 / 插帧技术」选择「自动」尝试 FSR 4，运行时由 Darner 回退到 FSR 3.1。
 
 ## 源码构建

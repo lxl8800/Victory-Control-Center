@@ -518,7 +518,7 @@ sealed partial class LauncherWindow {
     void ShowDiagnostics(){
         RefreshBinary();
         if(UsesLarp){
-            ModernDialog.Show(window,(larpProblem==""?"Larp "+LarpLayer.Release+" · Windows NVIDIA · SHA-256 验证通过":larpProblem)+"\n\n安装："+LarpLayer.Root+"\n缓存："+LarpLayer.Cache+"\n存档："+LarpLayer.Data+"\n\n图形组件随完整包提供。VCC 启动日志在「运行任务」中查看。","Larp 环境诊断");
+            ModernDialog.Show(window,(larpProblem==""?"Larp "+LarpLayer.Release+" · Windows NVIDIA · SHA-256 验证通过":larpProblem)+"\n\n安装："+LarpLayer.Root+"\n缓存："+LarpLayer.Cache+"\n存档："+LarpLayer.Data+"\nDLSS 模型："+LarpLayer.DlssDirectory(LarpLayer.Root)+"\n\nVCC 启动日志在「运行任务」中查看。","Larp 环境诊断");
             return;
         }
         var view=new DiagnosticWindow(window,delegate{return game.Text.Trim();},delegate{return binary;},delegate{return hardware;},delegate{return updating||Running();},RunDiagnosticCommand,runtime.GameLogFolders,false,CapturePreferences);

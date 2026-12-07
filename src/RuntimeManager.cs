@@ -219,10 +219,9 @@ sealed class RuntimeManager {
         }
         StartCore(executable,task,args,cwd,redirect,redirect&&args.StartsWith("play ",StringComparison.Ordinal),launchWhenDone,onCompleted,current.Darner);
     }
-    internal void StartLarp(string gameFile,string console,LarpGraphicsOptions graphics){
-        string problem=LarpLayer.Inspect();
-        if(problem!="")throw new InvalidOperationException(problem);
-        var start=LarpLayer.StartInfo(gameFile,console,LarpLayer.Root,graphics);
+    internal void StartLarp(string gameFile,string console,LarpGraphicsOptions graphics,string expectedHash){
+        string version=LarpLayer.ConfirmLaunchIdentity(expectedHash);
+        var start=LarpLayer.StartInfo(gameFile,console,LarpLayer.Root,graphics,version);
         StartCore(start.FileName,"Larp · 游戏 / 启动任务",start.Arguments,start.WorkingDirectory,true,false,null,null,false,start);
     }
 #if VCC_PAGE_TESTS

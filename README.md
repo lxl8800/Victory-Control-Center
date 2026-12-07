@@ -18,6 +18,7 @@ VCC 是面向社区 [Darner（原 VIctory-NVIDIA）](https://git.gtahub.st/Trust
 - 查询当前可信兼容层的帮助信息，检查可用参数和命令；不支持的组合不会直接启动。
 - 游戏路径及画质独立保存；配置校验、损坏保护、备份、导入和导出。
 - 支持本地 DLSS / FidelityFX 组件检测与上游按需下载。
+- 「模组」可安装 GHST Trainer 简体中文版，或一键替换已校验的英文版。使用网盘时，将解压后的 `ghst-trainer-zh.dll` 放入启动器同目录的 `mode\GHST-ZH`，刷新状态后即可校验并离线安装。VCC 支持新发布版后，可直接在卡片上更新，保留一份回退 DLL。
 - 着色器预编译、缓存统计、更改 Darner 缓存目录、任务管理、环境诊断及历史性能报告。
 - 游戏内置任务控制台；启动器任务日志和 GPU 采样各保留最新 10 份。
 - 关闭窗口隐藏到系统托盘；双击托盘恢复，右键退出时确认结束正在运行的相关游戏及兼容层任务。
@@ -33,7 +34,13 @@ VCC 是面向社区 [Darner（原 VIctory-NVIDIA）](https://git.gtahub.st/Trust
 
 **更新 VCC**只需从 GitHub Releases 取得新版本的 `GTA6Launcher.exe`。退出游戏、预编译和托盘里的 VCC 后，在原目录替换同名 EXE。现有兼容层、配置、缓存和存档继续沿用，存档共享功能也随新版 EXE 生效。GitHub 源码更新后，需要构建并发布新的 EXE 才能通过 Releases 下载。
 
-使用 Larp 时，在首页「兼容层」选 Larp，并将 [v1.1.6 Windows NVIDIA 完整包](https://github.com/gamingwithhomie/larp/releases/tag/v1.1.6) 解压到 VCC 同目录的 `Larp` 文件夹，确认 `GTA6Launcher.exe` 旁边有 `Larp\bin\larp.exe`。游戏目录沿用 VCC 首页的路径。VCC 画质页可设置主机模式、分辨率、超分、插帧、纹理和帧率上限；标有「游戏配置」的档位来自 Larp 的 F10 设定。Larp 在自己的 `Larp\cache` 和 `Larp\data` 下保存数据，启动日志在 VCC「运行任务」查看。 切换或启动 Larp 时，VCC 会尝试与可信 Darner 共用同一游戏的 saves 和 storage；如遇独立存档会保留数据并提示。两边画质和缓存各自保存在原目录。Larp 暂不支持全量预编译，启动会预热已知管线。进游戏跑过常玩的区域后，遇到的管线会逐步补编并缓存。
+在首页「兼容层」选择 Larp。首次安装请将 Windows NVIDIA 的 FULL 包解压到 VCC 同目录，确认 `GTA6Launcher.exe` 旁边有 `Larp\bin\larp.exe`。VCC 可校验并启动 Windows NVIDIA 的 v1.1.6 和 v1.1.8。已有完整安装时，可在退出游戏后将 UPDATE 解压覆盖到原目录，保留 `cache`、`data` 和原配置。从 v1.1.6 升级时，Windows 首次启动会重编管线，已翻译的着色器可以复用。 [v1.1.8 下载](https://github.com/gamingwithhomie/larp/releases/tag/v1.1.8) · [管线缓存变更](https://github.com/gamingwithhomie/larp/releases/tag/v1.1.7)
+
+「画质设置」可配置主机模式、分辨率、超分、插帧、纹理和帧率上限。「高级画质」可调超分锐化、曝光补偿及 NVIDIA Reflex。选项会显示 F10 配置中的实际值或默认值，手动选中的档位在下次启动生效。已通过校验的 v1.1.8 可选 5120 × 1440（32:9），原生超宽适用于游戏 1.0.2.1。
+
+手动放入的 Windows x64 Larp 如果哈希与内置发布记录不同，VCC 会显示当前文件哈希，确认来源后可离线继续启动。确认在本次打开 VCC 期间有效，换成不同哈希的文件时需重新确认。
+
+Larp 使用 VCC 首页的游戏路径。在 `Larp\cache` 和 `Larp\data` 保存缓存和数据，「运行任务」显示启动日志。切换或启动 Larp 时，VCC 会尝试与可信 Darner 共用同一游戏的 saves 和 storage，遇到独立存档会保留数据并提示。Larp 启动会预热已知管线，进入新区域时按需补编。
 
 - **Darner** 适合想通过 VCC 按硬件推荐画质、切换光追和单独预编译着色器的玩家。
 - **Larp** 将部分编译好的管线缓存到磁盘，并可释放对应的内存对象。系统内存只有 16 GB 时可以优先尝试 Series S，实际表现随显存、场景和画质变化。对比时请用相同输出分辨率和超分档位，并记录光追和插帧状态。[Larp 内存优化说明](https://github.com/gamingwithhomie/larp/blob/v1.1.6/docs/faq.md)
@@ -53,7 +60,7 @@ powershell.exe -NoProfile -File .\src\Test.ps1
 
 构建默认输出 `GTA6Launcher.exe`，始终使用唯一的 `src/VCC.ico` 图标。本地开发与 GitHub 使用同一个项目目录、同一份源码和图标，不存在公开版与本机版的区别。新克隆仓库无需游戏、兼容层或厂商 DLL 即可编译和执行源码自测。
 
-安装了可信参考版本的兼容层时，可运行 `src/Test.ps1 -WithVictory` 执行七页回归及本地兼容层测试。可用 `-LayerPath` 指定可信参考 EXE，`-Online` 验证实际发布列表与隔离下载，`-ReportDirectory` 保存报告及截图。测试脚本自动构建专用测试版并隔离数据，无需启动游戏。需要 GitHub Releases 附件时，使用同一源码和图标生成可直接运行的 ZIP、独立 EXE 与 SHA-256：
+安装了可信参考版本的兼容层时，可运行 `src/Test.ps1 -WithVictory` 执行页面回归及本地兼容层测试。可用 `-LayerPath` 指定可信参考 EXE，`-Online` 验证实际发布列表与隔离下载，`-ReportDirectory` 保存报告及截图。测试脚本自动构建专用测试版并隔离数据，无需启动游戏。需要 GitHub Releases 附件时，使用同一源码和图标生成可直接运行的 ZIP、独立 EXE 与 SHA-256：
 
 ```powershell
 powershell.exe -NoProfile -File .\src\Publish.ps1 -OutputDirectory "$env:TEMP\VCC-Releases" -Repository "lxl8800/Victory-Control-Center"
@@ -77,7 +84,7 @@ powershell.exe -NoProfile -File .\src\Publish.ps1 -OutputDirectory "$env:TEMP\VC
 | src/CacheManager.cs, RuntimeManager.cs | 缓存、进程、任务及日志 |
 | src/PerformanceReport.cs | 日志性能统计 |
 | src/ModernDialog.cs, LauncherResources.cs, UiStyle.cs | UI 资源、共享窗口样式与统一弹窗 |
-| src/LauncherPageTests.cs | 专用七页回归测试（仅测试构建编译） |
+| src/LauncherPageTests.cs | 页面回归测试（仅测试构建编译） |
 | src/VCC.ico | 唯一的 VCC 透明玻璃渐变 V 图标（随源码提交） |
 | src/MiamiBanner.jpg, LauncherBanner.cs | 2508 × 627 高清夕阳横幅与渐变遮罩（编入 EXE） |
 | src/Build.ps1, Test.ps1, Publish.ps1 | 统一构建、测试、可选打包 |

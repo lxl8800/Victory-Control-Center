@@ -13,7 +13,7 @@ using System.Security.Cryptography;
 [assembly: System.Reflection.AssemblyFileVersion(Program.VersionString)]
 
 static class Program {
-    internal const string VersionString="4.1.41.0";
+    internal const string VersionString="4.1.51.0";
     internal const string Release = "v2026.11.29.05";
     internal const string ExpectedHash = "80612b22a3cb76503a361caf241afd54d110c64ffc2a6e0efd9b7edb30415a3f";
     internal const string GameName = "game_scarlett_master.exe";
@@ -34,6 +34,16 @@ static class Program {
         if(!String.IsNullOrEmpty(path))return Path.GetFullPath(Path.IsPathRooted(path)?path:Path.Combine(cwd,path));
         string local=Environment.GetEnvironmentVariable("LOCALAPPDATA");
         return Path.Combine(String.IsNullOrEmpty(local)?Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData):local,darner?"darner":"victory");
+    }
+    internal static string ConfiguredDarnerHome(string cwd){
+        string home=Home(true,cwd);
+        if(!String.IsNullOrWhiteSpace(LayerVariable(true,"HOME")))return home;
+        var folders=ReadSettings(Path.Combine(home,"folders.txt"));
+        string value;
+        if(folders.TryGetValue("MOVE_HOME_FROM",out value)&&value!="")
+            throw new InvalidOperationException("Darner 仍有待迁移的目录，请先完成 Darner 自身的迁移。");
+        return folders.TryGetValue("DARNER_HOME",out value)&&value!=""?
+            Path.GetFullPath(Path.IsPathRooted(value)?value:Path.Combine(cwd,value)):home;
     }
     internal static string DataHome(bool darner,string cwd){
         string home=Home(darner,cwd);
@@ -132,7 +142,7 @@ static class Program {
             if(!CacheHistory.Test()) return 9;
             if(!LogDiagnosis.Test()) return 10;
             if(!PerformanceReport.Test()||!LogRetention.Test()||!GraphicsFiles.Test()) return 11;
-            if(!VictoryCapabilities.Test()||!InstanceGuard.Test()||!VccUpdater.Test()||!VictoryUpdater.TestReleaseParsing())return 19;
+            if(!VictoryCapabilities.Test()||!InstanceGuard.Test()||!VccUpdater.Test()||!VictoryUpdater.TestReleaseParsing()||!GhstMod.Test())return 19;
             var t=new Dictionary<string,string>{{"VICTORY_MENU_DLSS","balanced"}};
             string s=UpdateText("# keep\nVICTORY_MENU_DLSS=off\nVICTORY_OTHER=1\nVICTORY_MENU_DLSS=quality",t);
             if(!s.Contains("VICTORY_OTHER=1")||!s.Contains("VICTORY_MENU_DLSS=balanced")||s.Contains("VICTORY_MENU_DLSS=off")||s.Contains("VICTORY_MENU_DLSS=quality")||SizeFor("performance")!="540") return 3;

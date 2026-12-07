@@ -27,18 +27,7 @@ static class SharedSaves {
     }
 
     static string DarnerData(string exe,string cwd,string id){
-        string realHome=Program.Home(true,cwd);
-        string local=Environment.GetEnvironmentVariable("LOCALAPPDATA");
-        if(String.IsNullOrWhiteSpace(local))local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        string picks=Path.Combine(local,"darner","folders.txt");
-        if(String.IsNullOrEmpty(Program.LayerVariable(true,"HOME"))&&File.Exists(picks)){
-            var settings=Program.ReadSettings(picks);
-            string moving,picked;
-            if(settings.TryGetValue("MOVE_HOME_FROM",out moving)&&moving!="")
-                throw new InvalidOperationException("Darner 仍有待迁移的存档目录，请先完成 Darner 自身的目录迁移。");
-            if(settings.TryGetValue("DARNER_HOME",out picked)&&picked!="")
-                realHome=Path.GetFullPath(Path.IsPathRooted(picked)?picked:Path.Combine(cwd,picked));
-        }
+        string realHome=Program.ConfiguredDarnerHome(cwd);
         var start=VictoryCapabilities.Probe(exe,"config",cwd);
         string isolated=VictoryCapabilities.IsolateDarnerHome(start);
         start.EnvironmentVariables["LOCALAPPDATA"]=isolated;

@@ -36,7 +36,9 @@ sealed partial class LauncherWindow {
     string cacheNotice="缓存管理 · 更新不会主动清理缓存";
     CacheWindow cacheWindow;
     ComboBox layerChoice,larpConsole;
-    string larpProblem="",darnerHomeGraphics="",larpSaveStatus="";
+    string larpProblem="",larpVersion="",darnerHomeGraphics="",larpSaveStatus="";
+    string larpHash="",confirmedLarpHash="";
+    bool LarpManualConfirmed{get{return VictoryUpdater.EqualHash(larpHash,confirmedLarpHash);}}
     bool UsesLarp{get{return Choice<string>(layerChoice)=="larp";}}
     T Find<T>(string n) where T:FrameworkElement{
         var c=window.FindName(n) as T;
@@ -122,7 +124,7 @@ sealed partial class LauncherWindow {
             delegate{return CacheLocation.WorkingDirectory(game.Text.Trim());},RefreshState,testMode);
         layerChoice.SelectionChanged+=delegate{if(!busy){RefreshBinary();CheckLarpSavesOnSelection();QueueSave();}};
         window.Loaded+=delegate{if(!testMode){StartCapabilityProbe();CheckLarpSavesOnSelection();}};
-        window.Activated+=delegate{if(!updating){runtime.RefreshProcesses();RefreshBinary();RefreshGraphicsComponents();}};
+        window.Activated+=delegate{if(!updating){runtime.RefreshProcesses();RefreshBinary();RefreshGraphicsComponents();if(Find<FrameworkElement>("PageMods").IsVisible)RefreshMods();}};
         window.Closing+=OnMainClosing;
         window.Closed+=delegate{runtime.StopTimer();DisposeTray();};
         busy=false;UpdateOptions();RefreshBinary();WireNavigation();InitVccUpdate();if(!testMode)SavePreferencesQuietly();
@@ -133,8 +135,13 @@ sealed partial class LauncherWindow {
         c.SelectedIndex=0;
     }
     string Get(Dictionary<string,string> d,string key,string fallback){string v;return d.TryGetValue(key,out v)?v:fallback;}
+    static ComboBoxItem FindChoice(ComboBox c,object value){
+        foreach(ComboBoxItem item in c.Items)if(Equals(item.Tag,value))return item;
+        return null;
+    }
     void Select(ComboBox c,object value){
-        foreach(ComboBoxItem item in c.Items)if(Equals(item.Tag,value)){c.SelectedItem=item;return;}
+        var item=FindChoice(c,value);
+        if(item!=null)c.SelectedItem=item;
     }
     T Choice<T>(ComboBox c){return (T)((ComboBoxItem)c.SelectedItem).Tag;}
     void Defaults(){
@@ -215,7 +222,7 @@ sealed partial class LauncherWindow {
     void RefreshCacheNotice(){cacheNotice=UsesLarp?"Larp 缓存 · "+LarpLayer.Cache:CacheHistory.ShortNotice(binary,game.Text.Trim());}
     void RefreshBinary(){
         bool hadDarnerOptions=binary.HasDarnerOptions;
-        if(UsesLarp)larpProblem=LarpLayer.Inspect();
+        if(UsesLarp)larpProblem=LarpLayer.Inspect(out larpVersion,out larpHash);
         else binary=VictoryUpdater.Inspect(Program.Exe);
         if(!VictoryUpdater.EqualHash(capabilities.Hash,binary.Hash))capabilities=new VictoryCapabilities();
         if(binary.HasDarnerOptions!=hadDarnerOptions)UpdateOptions();
@@ -259,7 +266,11 @@ sealed partial class LauncherWindow {
         if(!VictoryUpdater.EqualHash(capabilities.Hash,binary.Hash)||!capabilities.Known)capabilities=VictoryCapabilities.Detect(binary);
         RefreshCapabilityUi();
         string problem=p!=null?capabilities.PlayProblem(p):capabilities.CommandProblem(cmd,all);
-        if(problem!=""){Error(problem);return false;}return true;
+        if(problem!=""){
+            if(cmd=="preload"&&all)problem+="\n\n请换用支持 preload --all 的 Darner 版本，例如 v2026.12.04.01。";
+            Error(problem);return false;
+        }
+        return true;
     }
     bool SetSupportedValues(ComboBox combo,string flag,bool known){
         bool hasUnsupported=false;
@@ -273,7 +284,7 @@ sealed partial class LauncherWindow {
     }
     void RefreshCapabilityUi(){
         if(UsesLarp){
-            Find<TextBlock>("CapabilityStatus").Text=larpProblem==""?"Larp 已通过发布哈希验证，支持启动。":larpProblem;
+            Find<TextBlock>("CapabilityStatus").Text=LarpVerificationStatus();
             return;
         }
         bool known=capabilities.Known&&VictoryUpdater.EqualHash(capabilities.Hash,binary.Hash);
@@ -354,7 +365,9 @@ sealed partial class LauncherWindow {
         bool hasGame=File.Exists(GameFile()),larp=UsesLarp;
         bool occupied=runtime!=null&&runtime.IsBusy;
         bool idle=!updating&&!occupied,darnerActions=idle&&!larp;
-        precompile.IsEnabled=darnerActions&&binary.Usable&&hasGame&&(!capabilities.Known||capabilities.CommandProblem("preload",true)=="");
+        precompile.IsEnabled=darnerActions&&binary.Usable&&hasGame;
+        precompile.ToolTip=binary.Usable&&!binary.CanRun?"点击后先确认手动版本的来源，再检查全量预编译支持。":
+            "点击后检查当前兼容层是否支持全量预编译。";
         Find<Button>("RollbackVersion").IsEnabled=darnerActions&&File.Exists(VictoryUpdater.RollbackPath);
         Find<Button>("SelectRelease").IsEnabled=darnerActions;
         bool canCancel=updating&&updateWorker!=null;
@@ -365,6 +378,7 @@ sealed partial class LauncherWindow {
         Find<TextBox>("VccRepo").IsEnabled=!updating;
         update.IsEnabled=layerChoice.IsEnabled=idle;
         Find<FrameworkElement>("LarpGraphicsFields").IsEnabled=idle;
+        Find<FrameworkElement>("LarpAdvancedFields").IsEnabled=idle;
         Find<Button>("CheckCapabilities").IsEnabled=idle;
         if(runtime!=null){taskStatus.Text=runtime.Summary;taskStatus.Foreground=UiStyle.Brush(occupied||updating?"#E7BB79":"#A8E05F");cacheStatus.Text=cacheNotice;Find<TextBlock>("TasksSummary").Text=runtime.Summary;}
         placeholder.Visibility=String.IsNullOrEmpty(game.Text)?Visibility.Visible:Visibility.Collapsed;
@@ -372,10 +386,12 @@ sealed partial class LauncherWindow {
         bool verified,usable;
         string gameStatus;
         if(larp){
-            verified=usable=larpProblem=="";
-            versionLabel.Text=verified?"Larp "+LarpLayer.Release:"Larp 待验证";
-            badge.Text=verified?"● Larp SHA-256 校验通过":"● Larp 需要安装或验证";
+            usable=larpProblem=="";
+            verified=usable&&larpVersion!="";
+            versionLabel.Text=verified?"Larp "+larpVersion:usable?"Larp 手动版本":"Larp 待验证";
+            badge.Text=verified?"● Larp SHA-256 校验通过":usable?(LarpManualConfirmed?"● 手动版本 · 已确认":"● 手动版本 · 哈希未匹配"):"● Larp 需要安装或验证";
             gameStatus=!usable?larpProblem:hasGame?"已检测到游戏主程序 · 可在 VCC 画质页设置 Larp。":chooseGame;
+            if(usable&&!verified)gameStatus+="\n"+LarpVerificationStatus();
             if(usable&&hasGame&&larpSaveStatus!="")gameStatus+="\n"+larpSaveStatus;
         }else{
             verified=binary.Verified;usable=binary.Usable;
@@ -414,6 +430,20 @@ sealed partial class LauncherWindow {
         }catch(Exception e){Error(e.Message);}
     }
     bool Running(){return (runtime!=null&&runtime.OwnActive)||(!testMode&&RuntimeProcess.Any());}
+    string LarpVerificationStatus(){
+        if(larpProblem!="")return larpProblem;
+        if(larpVersion!="")return "Larp "+larpVersion+" · Windows NVIDIA · SHA-256 验证通过";
+        return LarpLayer.ManualNotice+(LarpManualConfirmed?" 已在本次打开 VCC 时确认。":" 启动时可确认继续。");
+    }
+    bool ConfirmManualLarp(string hash){
+        if(larpVersion!=""||LarpManualConfirmed)return true;
+        string message=LarpLayer.ManualNotice+"请确认这是你信任的 Windows 版 Larp。\n\n"+
+            LarpLayer.Executable+"\nSHA-256 "+hash+"\n\n是否继续启动？";
+        if(ModernDialog.Show(window,message,"确认手动 Larp",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return false;
+        LarpLayer.ConfirmLaunchIdentity(hash);
+        confirmedLarpHash=hash;
+        return true;
+    }
     bool ConfirmBinary(){
         RefreshBinary();
         if(!binary.Usable){
@@ -445,9 +475,11 @@ sealed partial class LauncherWindow {
                 string configuredUpscaler=graphics.NeedsConfiguredUpscaler?ReadLarpPictureSettings().Upscaler:"";
                 string problem=LarpLaunchProblem(graphics,configuredUpscaler);
                 if(problem!=""){Error(problem);return;}
+                string hash=larpHash;
+                if(!ConfirmManualLarp(hash))return;
                 SavePreferences();
                 if(!testMode)PrepareLarpSaves(gameFile);
-                runtime.StartLarp(Path.GetFullPath(gameFile),Choice<string>(larpConsole),graphics);
+                runtime.StartLarp(Path.GetFullPath(gameFile),Choice<string>(larpConsole),graphics,hash);
                 return;
             }
             if(capabilityLoading){Error("正在检测兼容层，请稍候再启动。");return;}
@@ -482,7 +514,7 @@ sealed partial class LauncherWindow {
         }finally{RefreshState();}
     }
     void CheckLarpSavesOnSelection(){
-        if(!UsesLarp||testMode||preferencesLocked||larpProblem!=""||updating||Running())return;
+        if(!UsesLarp||testMode||preferencesLocked||larpProblem!=""||(larpVersion==""&&!LarpManualConfirmed)||updating||Running())return;
         string gameFile=GameFile();
         if(!File.Exists(gameFile))return;
         try{PrepareLarpSaves(gameFile);}catch{/* Status remains visible; Launch reports the same error. */}
@@ -518,7 +550,7 @@ sealed partial class LauncherWindow {
     void ShowDiagnostics(){
         RefreshBinary();
         if(UsesLarp){
-            ModernDialog.Show(window,(larpProblem==""?"Larp "+LarpLayer.Release+" · Windows NVIDIA · SHA-256 验证通过":larpProblem)+"\n\n安装："+LarpLayer.Root+"\n缓存："+LarpLayer.Cache+"\n存档："+LarpLayer.Data+"\nDLSS 模型："+LarpLayer.DlssDirectory(LarpLayer.Root)+"\n\nVCC 启动日志在「运行任务」中查看。","Larp 环境诊断");
+            ModernDialog.Show(window,LarpVerificationStatus()+"\n\n安装："+LarpLayer.Root+"\n缓存："+LarpLayer.Cache+"\n存档："+LarpLayer.Data+"\nDLSS 模型："+LarpLayer.DlssDirectory(LarpLayer.Root)+"\n\nVCC 启动日志在「运行任务」中查看。","Larp 环境诊断");
             return;
         }
         var view=new DiagnosticWindow(window,delegate{return game.Text.Trim();},delegate{return binary;},delegate{return hardware;},delegate{return updating||Running();},RunDiagnosticCommand,runtime.GameLogFolders,false,CapturePreferences);
@@ -542,9 +574,9 @@ sealed partial class LauncherWindow {
             runtime.Start(binary,name,cmd,cwd,true,null);
         }catch(Exception e){Error(e.Message);}
     }
-    readonly string[] pageNames={"Home","Graphics","Cache","Diagnostics","Performance","Tasks","Version"};
-    readonly string[] pageTitles={"游戏主页","画质设置","着色器缓存","环境诊断","性能报告","运行任务","版本与文件"};
-    readonly string[] pageSubtitles={"HOME","GRAPHICS","SHADERS","DIAGNOSTICS","PERFORMANCE","TASKS","VERSIONS"};
+    readonly string[] pageNames={"Home","Graphics","Cache","Diagnostics","Performance","Tasks","Mods","Version"};
+    readonly string[] pageTitles={"游戏主页","画质设置","着色器缓存","环境诊断","性能报告","运行任务","模组","版本与文件"};
+    readonly string[] pageSubtitles={"HOME","GRAPHICS","SHADERS","DIAGNOSTICS","PERFORMANCE","TASKS","MODS","VERSIONS"};
     bool perfLoading=false,perfSelecting=false;
     PerformanceReport perfReport;
     string perfPath="";
@@ -553,7 +585,7 @@ sealed partial class LauncherWindow {
     internal const string MagnetShareUri="magnet:?xt=urn:btih:465d6a0eac381e68ca77115f44f19f0c968b9590&tr=udp://open.tracker.cl:1337/announce";
     void On(string name,Action action){Find<Button>(name).Click+=delegate{action();};}
     void WireNavigation(){
-        var shortcuts=new[]{"","HomeGraphicsNav","HomeCache","HomeDiagnostics","HomePerformance","HomeTasks","HomeVersion"};
+        var shortcuts=new[]{"","HomeGraphicsNav","HomeCache","HomeDiagnostics","HomePerformance","HomeTasks","HomeMods","HomeVersion"};
         for(int i=0;i<pageNames.Length;i++){int ix=i;Action go=delegate{Navigate(ix);};On("Nav"+pageNames[i],go);if(i>0)On(shortcuts[i],go);}
         On("VideoDemo",delegate{try{Process.Start(new ProcessStartInfo(VideoDemoUrl){UseShellExecute=true});}catch(Exception e){Error("无法打开视频演示："+e.Message);}});
         Find<Button>("DomesticShare").ToolTip="在浏览器中打开夸克网盘分享页";
@@ -589,6 +621,7 @@ sealed partial class LauncherWindow {
             if(item!=null){perfPath=Convert.ToString(item.Tag);AnalyzePerf();}
         };
         Find<Canvas>("PerfGraph").SizeChanged+=delegate{DrawPerf();};
+        InitMods();
         Navigate(0);
     }
     void Navigate(int index){
@@ -599,6 +632,7 @@ sealed partial class LauncherWindow {
         }
         Find<TextBlock>("PageTitle").Text=pageTitles[index];Find<TextBlock>("PageSubtitle").Text=pageSubtitles[index];Find<ScrollViewer>("PageScroll").ScrollToTop();
         if(index==4&&!testMode&&!perfLoading&&perfReport==null)RefreshPerfList(true);
+        if(pageNames[index]=="Mods")RefreshMods();
     }
     void RefreshGraphicsComponents(){
         var label=Find<TextBlock>("ComponentsStatus");
@@ -777,7 +811,7 @@ sealed partial class LauncherWindow {
     void OpenDomesticShare(){
         try{Process.Start(new ProcessStartInfo(DomesticShareUrl){UseShellExecute=true});}catch(Exception e){Error("无法打开国内网盘："+e.Message);}
     }
-    void OpenUrl(){try{Process.Start(UsesLarp?LarpLayer.Releases:VictoryUpdater.LoadSource()+"/releases/latest");}catch(Exception e){Error(e.Message);}}
+    void OpenUrl(){try{Process.Start(UsesLarp?LarpLayer.Releases+"/tag/"+LarpLayer.Release:VictoryUpdater.LoadSource()+"/releases/latest");}catch(Exception e){Error(e.Message);}}
     void Error(string m){ModernDialog.Show(window,m,"Victory Control Center",MessageBoxButton.OK,MessageBoxImage.Warning);}
     internal int Run(bool test){
         var app=new Application{ShutdownMode=test?ShutdownMode.OnLastWindowClose:ShutdownMode.OnExplicitShutdown};

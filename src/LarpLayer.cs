@@ -7,12 +7,16 @@ using System.Linq;
 using System.Xml;
 
 sealed class LarpGraphicsOptions {
-    internal static readonly string[] Resolutions={"","1280x720","1664x936","1920x1080","2560x1440","3440x1440","3840x2160"};
+    internal const string SuperUltrawide="5120x1440";
+    internal static readonly string[] Resolutions={"","1280x720","1664x936","1920x1080","2560x1440","3440x1440","3840x2160",SuperUltrawide};
     internal static readonly string[] Upscalers={"","off","dlss","fsr"};
     internal static readonly string[] Scales={"","1","0.77","0.6666666666666666","0.58","0.5","0.3333333333333333"};
     internal static readonly string[] FrameModes={"","off","dlss:2x","fsr:2x","mvfg:2x","mvfg:3x","mvfg:4x"};
     internal static readonly string[] TextureDetails={"","full","1 level down","2 levels down"};
     internal static readonly string[] FrameLimits={"","30","40","60"};
+    internal static readonly string[] SharpeningLevels={"","off","0.1","0.2","0.3","0.4","0.5","0.6","0.7","0.8","0.9","1"};
+    internal static readonly string[] ExposureLevels={"","-2.0","-1.5","-1.0","-0.75","-0.5","-0.25","0.0","+0.25","+0.5","+0.75","+1.0","+1.5","+2.0"};
+    internal static readonly string[] ReflexModes={"","off","on","boost"};
 
     public string Resolution {get;set;}
     public string Upscaler {get;set;}
@@ -20,37 +24,47 @@ sealed class LarpGraphicsOptions {
     public string FrameMode {get;set;}
     public string TextureDetail {get;set;}
     public string FrameLimit {get;set;}
+    public string Sharpening {get;set;}
+    public string Exposure {get;set;}
+    public string Reflex {get;set;}
 
     bool FrameGenerationEnabled{get{return FrameMode!=""&&FrameMode!="off";}}
     internal bool NeedsConfiguredUpscaler{get{return Upscaler==""&&FrameGenerationEnabled;}}
+    internal string EffectiveUpscaler(string configuredUpscaler){return Upscaler==""?configuredUpscaler:Upscaler;}
 
     public LarpGraphicsOptions(){
-        Resolution=Upscaler=Scale=FrameMode=TextureDetail=FrameLimit="";
+        Resolution=Upscaler=Scale=FrameMode=TextureDetail=FrameLimit=Sharpening=Exposure=Reflex="";
     }
 
     internal void Validate(){
         if(Array.IndexOf(Resolutions,Resolution)<0||Array.IndexOf(Upscalers,Upscaler)<0||
             Array.IndexOf(Scales,Scale)<0||Array.IndexOf(FrameModes,FrameMode)<0||
-            Array.IndexOf(TextureDetails,TextureDetail)<0||Array.IndexOf(FrameLimits,FrameLimit)<0)
+            Array.IndexOf(TextureDetails,TextureDetail)<0||Array.IndexOf(FrameLimits,FrameLimit)<0||
+            Array.IndexOf(SharpeningLevels,Sharpening)<0||Array.IndexOf(ExposureLevels,Exposure)<0||Array.IndexOf(ReflexModes,Reflex)<0)
             throw new InvalidDataException("Larp 画质设置超出支持范围。");
     }
 
-    internal string LaunchProblem(string configuredUpscaler){
-        string upscaler=Upscaler==""?configuredUpscaler:Upscaler;
+    internal string LaunchProblem(string configuredUpscaler,string version){
+        if(Resolution==SuperUltrawide&&version!=LarpLayer.Release)
+            return "5120 × 1440 需要已验证的 Larp "+LarpLayer.Release+" Windows NVIDIA。请更换分辨率或更新 Larp。";
+        string upscaler=EffectiveUpscaler(configuredUpscaler);
         if(FrameGenerationEnabled&&upscaler!="dlss"&&upscaler!="fsr")
             return "Larp 插帧需要 DLSS 或 FSR 超分，请先选择对应的超分技术。";
         return "";
     }
 
-    internal void Apply(ProcessStartInfo info,string defaultCap,string configuredUpscaler){
+    internal void Apply(ProcessStartInfo info,string defaultCap,string configuredUpscaler,string version){
         Validate();
-        string problem=LaunchProblem(configuredUpscaler);
+        string problem=LaunchProblem(configuredUpscaler,version);
         if(problem!="")throw new InvalidDataException(problem);
         Set(info,"LARP_RESOLUTION",Resolution);
         Set(info,"LARP_UPSCALER",Upscaler);
         if(Upscaler!="off")Set(info,"LARP_UPSCALER_SCALE",Scale);
         Set(info,"LARP_TEXTURE_DETAIL",TextureDetail);
         Set(info,"LARP_FRAME_RATE",FrameLimit==""?defaultCap:FrameLimit);
+        Set(info,"LARP_SHARPENING",Sharpening);
+        Set(info,"LARP_EXPOSURE",Exposure);
+        Set(info,"LARP_REFLEX",Reflex);
         if(FrameMode=="off")Set(info,"LARP_FRAME_GENERATION","off");
         else if(FrameMode!=""){
             var mode=FrameMode.Split(':');
@@ -64,10 +78,14 @@ sealed class LarpGraphicsOptions {
 }
 
 static class LarpLayer {
-    internal const string Release="v1.1.6";
+    internal const string Release="v1.1.8";
+    internal const string PreviousRelease="v1.1.6";
     internal const string Releases="https://github.com/gamingwithhomie/larp/releases";
-    const string NvidiaHash="ac64bea2f372cd341448e34cf246c9b3773b736fe71b84edc25bdbb9a5673d12";
-    const long NvidiaSize=16175616;
+    internal const string ManualNotice="SHA-256 与 VCC 支持的官方版本不匹配。";
+    const string NvidiaHash="ab25a9757fc4477a574c9b1d29a83066d6d51cc885a3d79d8de054e2ea41ea40";
+    const long NvidiaSize=16324096;
+    const string PreviousNvidiaHash="ac64bea2f372cd341448e34cf246c9b3773b736fe71b84edc25bdbb9a5673d12";
+    const long PreviousNvidiaSize=16175616;
     internal static string Root {get{return Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Larp");}}
     internal static string Executable {get{return Path.Combine(Root,"bin","larp.exe");}}
     internal static string Cache {get{return Path.Combine(Root,"cache");}}
@@ -82,20 +100,41 @@ static class LarpLayer {
         return HasDlssModels(shared)?shared:Path.Combine(root,"bin","dlss");
     }
 
-    internal static string Inspect(){return Inspect(Root);}
-    static string Inspect(string root){
+    static string VerifiedVersion(long size,string hash){
+        if(size==NvidiaSize&&VictoryUpdater.EqualHash(hash,NvidiaHash))return Release;
+        if(size==PreviousNvidiaSize&&VictoryUpdater.EqualHash(hash,PreviousNvidiaHash))return PreviousRelease;
+        return "";
+    }
+
+    internal static string Inspect(out string version,out string hash){return Inspect(Root,out version,out hash);}
+    static string Inspect(string root,out string version,out string hash){
+        version=hash="";
         string bin=Path.Combine(root,"bin"),exe=Path.Combine(bin,"larp.exe");
         if(!File.Exists(exe))return "请将 Larp Windows NVIDIA 完整包解压到 VCC 同目录的 Larp 文件夹，确保存在 Larp\\bin\\larp.exe。";
         try{
-            if(!VictoryUpdater.IsWin64Exe(exe))return "Larp 文件不是有效的 Windows x64 EXE。";
-            if(new FileInfo(exe).Length!=NvidiaSize||!VictoryUpdater.EqualHash(VictoryUpdater.HashFile(exe),NvidiaHash))
-                return "Larp 文件与已适配的 "+Release+" Windows NVIDIA 发布哈希不符。";
+            long size;
+            string actualHash;
+            if(!VictoryUpdater.TryReadWin64Identity(exe,false,out size,out actualHash))return "Larp 文件不是有效的 Windows x64 EXE。";
             foreach(string folder in new[]{"D3D12","shader-replace","fsr"})
                 if(!Directory.Exists(Path.Combine(bin,folder)))return "Larp 安装不完整，缺少 Larp\\bin\\"+folder+"。";
             if(!Directory.Exists(DlssDirectory(root)))
                 return "缺少 Larp 的 DLSS 目录。请准备 Larp\\bin\\dlss 或带有超分和插帧模型的 nvidia-sdk。";
+            hash=actualHash;
+            version=VerifiedVersion(size,hash);
             return "";
         }catch(Exception e){return "无法验证 Larp："+e.Message;}
+    }
+
+    internal static string ConfirmLaunchIdentity(string expectedHash){
+        return ConfirmLaunchIdentity(Root,expectedHash);
+    }
+    static string ConfirmLaunchIdentity(string root,string expectedHash){
+        string version,hash;
+        string problem=Inspect(root,out version,out hash);
+        if(problem!="")throw new InvalidOperationException(problem);
+        if(!VictoryUpdater.EqualHash(expectedHash,hash))
+            throw new InvalidOperationException("Larp 文件已变化，请重新启动或确认手动版本。");
+        return version;
     }
 
     internal static bool ValidConsole(string console){return console=="series-s"||console=="series-x";}
@@ -117,7 +156,7 @@ static class LarpLayer {
         string settings=Path.Combine(root,"data",TitleId(gameDirectory).ToString("X8",CultureInfo.InvariantCulture),"settings.ini");
         var values=new Dictionary<string,string>(StringComparer.Ordinal);
         if(File.Exists(settings))foreach(string line in File.ReadLines(settings)){
-            var entry=IniEntry(line);
+            var entry=IniEntry(IniText(line));
             if(entry.Key!=""&&entry.Value!="")values[entry.Key]=entry.Value;
         }
         return values;
@@ -137,7 +176,10 @@ static class LarpLayer {
             Upscaler=PictureValue(settings,"upscaler",defaultUpscaler),
             Scale=LarpGraphicsOptions.Scales[scale+1],
             FrameMode=frame=="off"?frame:PictureValue(settings,"frame_generator",defaultUpscaler)+":"+frame,
-            TextureDetail=PictureValue(settings,"texture_detail","full")
+            TextureDetail=PictureValue(settings,"texture_detail","full"),
+            Sharpening=PictureValue(settings,"upscaler_sharpening","off"),
+            Exposure=PictureValue(settings,"exposure","0.0"),
+            Reflex=PictureValue(settings,"reflex","on")
         };
     }
 
@@ -162,8 +204,8 @@ static class LarpLayer {
         return unknown;
     }
 
-    static KeyValuePair<string,string> IniEntry(string line){
-        string text=line.Split(';','#')[0].Trim();
+    static string IniText(string line){return line.Split(';','#')[0].Trim();}
+    static KeyValuePair<string,string> IniEntry(string text){
         int split=text.IndexOf('=');
         return split<=0?new KeyValuePair<string,string>("",""):
             new KeyValuePair<string,string>(text.Substring(0,split).Trim(),text.Substring(split+1).Trim());
@@ -186,24 +228,24 @@ static class LarpLayer {
     static KeyValuePair<string,string> ReadOptions(string file){
         string cap="60",budget="default";
         if(File.Exists(file))foreach(string line in File.ReadLines(file)){
-            string value=line.Split(';','#')[0].Trim();
-            if(value=="")continue;
-            int split=value.IndexOf('=');
-            if(split<0)throw new InvalidDataException("Larp options.ini 有无效设置："+value);
-            string key=value.Substring(0,split).Trim().ToLowerInvariant();
-            string choice=value.Substring(split+1).Trim().ToLowerInvariant();
+            string text=IniText(line);
+            if(text=="")continue;
+            var entry=IniEntry(text);
+            if(entry.Key=="")throw new InvalidDataException("Larp options.ini 有无效设置："+text);
+            string key=entry.Key.ToLowerInvariant(),choice=entry.Value.ToLowerInvariant();
             switch(key){
                 case "frame_rate":cap=choice;break;
                 case "stream_budget":budget=choice;break;
                 default:throw new InvalidDataException("暂未支持 Larp options.ini 中的 "+key+"。");
             }
         }
-        if(cap!="30"&&cap!="40"&&cap!="60")throw new InvalidDataException("Larp 帧率上限必须为 30、40 或 60。");
+        if(cap==""||Array.IndexOf(LarpGraphicsOptions.FrameLimits,cap)<0)
+            throw new InvalidDataException("Larp 帧率上限必须为 30、40 或 60。");
         if(budget!="default"&&!System.Text.RegularExpressions.Regex.IsMatch(budget,@"\A[1-9][0-9]{0,6}\z"))
             throw new InvalidDataException("Larp 纹理流送预算必须是 default 或正整数 MB。");
         return new KeyValuePair<string,string>(cap,budget);
     }
-    internal static ProcessStartInfo StartInfo(string gameFile,string console,string root,LarpGraphicsOptions graphics){
+    internal static ProcessStartInfo StartInfo(string gameFile,string console,string root,LarpGraphicsOptions graphics,string version){
         var options=ReadOptions(Path.Combine(root,"options.ini"));
         var info=VictoryCapabilities.Probe(Path.Combine(root,"bin","larp.exe"),Arguments(gameFile,console,options.Value),root);
         Configure(info,root);
@@ -212,11 +254,11 @@ static class LarpLayer {
             var settings=ReadPictureSettings(Path.GetDirectoryName(gameFile),root);
             configuredUpscaler=PictureValue(settings,"upscaler","dlss");
         }
-        graphics.Apply(info,options.Key,configuredUpscaler);
+        graphics.Apply(info,options.Key,configuredUpscaler,version);
         return info;
     }
 
-    internal static string PictureValue(Dictionary<string,string> settings,string key,string fallback){
+    static string PictureValue(Dictionary<string,string> settings,string key,string fallback){
         string value;
         return settings.TryGetValue(key,out value)&&value!="default"?value.ToLowerInvariant():fallback;
     }
@@ -230,40 +272,65 @@ static class LarpLayer {
             File.WriteAllText(Path.Combine(Path.GetDirectoryName(game),"MicrosoftGame.config"),"<Game><TitleId>7952987a</TitleId></Game>");
             string titleData=Path.Combine(temp,"data","7952987A");
             Directory.CreateDirectory(titleData);
-            File.WriteAllText(Path.Combine(titleData,"settings.ini"),"[picture]\nupscaler_mode = performance\nupscaler_mode = quality # comment\ntexture_detail = 1 level down");
+            File.WriteAllText(Path.Combine(titleData,"settings.ini"),"[picture]\nupscaler_mode = performance\nupscaler_mode = quality # comment\ntexture_detail = 1 level down\nupscaler_sharpening = 0.3\nexposure = +0.75\nreflex = off");
             var picture=ReadPictureSettings(Path.GetDirectoryName(game),temp);
             if(picture["upscaler_mode"]!="quality"||picture["texture_detail"]!="1 level down")return false;
             var resolved=ResolvePictureSettings(Path.GetDirectoryName(game),temp,"series-s","dlss");
             if(resolved.Resolution!="1920x1080"||resolved.Upscaler!="dlss"||resolved.Scale!="0.6666666666666666"||
-                resolved.FrameMode!="off"||resolved.TextureDetail!="1 level down")return false;
+                resolved.FrameMode!="off"||resolved.TextureDetail!="1 level down"||resolved.Sharpening!="0.3"||
+                resolved.Exposure!="+0.75"||resolved.Reflex!="off")return false;
+            if(VerifiedVersion(NvidiaSize,NvidiaHash)!=Release||VerifiedVersion(PreviousNvidiaSize,PreviousNvidiaHash)!=PreviousRelease||
+                VerifiedVersion(NvidiaSize,PreviousNvidiaHash)!=""||VerifiedVersion(NvidiaSize-1,NvidiaHash)!="")return false;
             File.WriteAllText(Path.Combine(temp,"options.ini"),"; comment\nframe_rate = 40\nstream_budget = 2500 # MB");
             if(FrameRateFromOptions(temp)!="40")return false;
             var defaults=new LarpGraphicsOptions();
-            var start=StartInfo(game,"series-s",temp,defaults);
+            var start=StartInfo(game,"series-s",temp,defaults,PreviousRelease);
             string bundledDlss=Path.Combine(temp,"bin","dlss");
+            string detected,hash;
             if(start.Arguments!="run "+Program.Quote(game)+" --execute --console series-s --stream-budget 2500 -- -skipToIIS"||
                 start.WorkingDirectory!=temp||start.EnvironmentVariables["LARP_DATA_DIR"]!=Path.Combine(temp,"data")||
                 start.EnvironmentVariables["LARP_CACHE_DIR"]!=Path.Combine(temp,"cache")||
                 start.EnvironmentVariables["LARP_DLSS_PATH"]!=bundledDlss||
-                start.EnvironmentVariables["LARP_FRAME_RATE"]!="40"||start.EnvironmentVariables.ContainsKey("LARP_RESOLUTION")||Inspect(temp)=="")return false;
+                start.EnvironmentVariables["LARP_FRAME_RATE"]!="40"||start.EnvironmentVariables.ContainsKey("LARP_RESOLUTION")||
+                start.EnvironmentVariables.ContainsKey("LARP_SHARPENING")||start.EnvironmentVariables.ContainsKey("LARP_EXPOSURE")||
+                start.EnvironmentVariables.ContainsKey("LARP_REFLEX")||Inspect(temp,out detected,out hash)==""||detected!=""||hash!="")return false;
+            string bin=Path.Combine(temp,"bin"),exe=Path.Combine(bin,"larp.exe");
+            foreach(string folder in new[]{"D3D12","shader-replace","fsr","dlss"})Directory.CreateDirectory(Path.Combine(bin,folder));
+            File.WriteAllText(exe,"not an EXE");
+            if(!Inspect(temp,out detected,out hash).Contains("Windows x64")||hash!="")return false;
+            File.Copy(typeof(Program).Assembly.Location,exe,true);
+            if(Inspect(temp,out detected,out hash)!=""||detected!=""||hash!=VictoryUpdater.HashFile(exe))return false;
+            try{ConfirmLaunchIdentity(temp,"");return false;}catch(InvalidOperationException){}
+            if(ConfirmLaunchIdentity(temp,hash)!="")return false;
+            using(var changed=File.Open(exe,FileMode.Append))changed.WriteByte(42);
+            try{ConfirmLaunchIdentity(temp,hash);return false;}catch(InvalidOperationException){}
             string sharedDlss=Path.Combine(testRoot,"nvidia-sdk","Streamline","bin","x64");
             Directory.CreateDirectory(sharedDlss);
             File.WriteAllText(Path.Combine(sharedDlss,"nvngx_dlss.dll"),"SR fixture");
             if(DlssDirectory(temp)!=bundledDlss)return false;
             File.WriteAllText(Path.Combine(sharedDlss,"nvngx_dlssg.dll"),"FG fixture");
             var graphics=new LarpGraphicsOptions{Resolution="2560x1440",Upscaler="dlss",Scale="0.6666666666666666",
-                FrameMode="mvfg:3x",TextureDetail="1 level down",FrameLimit="60"};
-            start=StartInfo(game,"series-x",temp,graphics);
+                FrameMode="mvfg:3x",TextureDetail="1 level down",FrameLimit="60",Sharpening="0.5",Exposure="+0.25",Reflex="boost"};
+            start=StartInfo(game,"series-x",temp,graphics,PreviousRelease);
             if(start.EnvironmentVariables["LARP_DLSS_PATH"]!=sharedDlss||
                 start.EnvironmentVariables["LARP_RESOLUTION"]!="2560x1440"||start.EnvironmentVariables["LARP_UPSCALER"]!="dlss"||
                 start.EnvironmentVariables["LARP_UPSCALER_SCALE"]!="0.6666666666666666"||
                 start.EnvironmentVariables["LARP_FRAME_GENERATOR"]!="mvfg"||start.EnvironmentVariables["LARP_FRAME_GENERATION"]!="3x"||
-                start.EnvironmentVariables["LARP_TEXTURE_DETAIL"]!="1 level down"||start.EnvironmentVariables["LARP_FRAME_RATE"]!="60")return false;
+                start.EnvironmentVariables["LARP_TEXTURE_DETAIL"]!="1 level down"||start.EnvironmentVariables["LARP_FRAME_RATE"]!="60"||
+                start.EnvironmentVariables["LARP_SHARPENING"]!="0.5"||start.EnvironmentVariables["LARP_EXPOSURE"]!="+0.25"||
+                start.EnvironmentVariables["LARP_REFLEX"]!="boost")return false;
+            graphics.Resolution=LarpGraphicsOptions.SuperUltrawide;
+            if(StartInfo(game,"series-x",temp,graphics,Release).EnvironmentVariables["LARP_RESOLUTION"]!=graphics.Resolution)return false;
+            try{StartInfo(game,"series-x",temp,graphics,PreviousRelease);return false;}catch(InvalidDataException){}
+            try{StartInfo(game,"series-x",temp,graphics,"");return false;}catch(InvalidDataException){}
+            graphics.Resolution="2560x1440";graphics.Exposure="+2.5";
+            try{StartInfo(game,"series-x",temp,graphics,Release);return false;}catch(InvalidDataException){}
+            graphics.Exposure="+0.25";
             graphics.Scale="";graphics.Upscaler="off";
-            try{StartInfo(game,"series-x",temp,graphics);return false;}catch(InvalidDataException){}
-            try{StartInfo(game,"series-z",temp,defaults);return false;}catch(InvalidDataException){}
+            try{StartInfo(game,"series-x",temp,graphics,Release);return false;}catch(InvalidDataException){}
+            try{StartInfo(game,"series-z",temp,defaults,Release);return false;}catch(InvalidDataException){}
             File.WriteAllText(Path.Combine(temp,"options.ini"),"frame_rate = 120");
-            try{StartInfo(game,"series-x",temp,defaults);return false;}catch(InvalidDataException){return true;}
+            try{StartInfo(game,"series-x",temp,defaults,Release);return false;}catch(InvalidDataException){return true;}
         }finally{Directory.Delete(testRoot,true);}
     }
 }

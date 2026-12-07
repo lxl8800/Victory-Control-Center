@@ -14,15 +14,16 @@ using System.Windows.Threading;
 sealed partial class LauncherWindow {
     static void Check(bool condition,string name){if(!condition)throw new InvalidOperationException(name);}
     void Click(string name){var b=Find<Button>(name);Check(b.IsEnabled,"Disabled: "+name);b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));}
-    void CheckLaunchNotice(string expected){
+    void CheckLaunchNotice(string expected){CheckActionNotice("LaunchGame","Victory Control Center",expected);}
+    void CheckActionNotice(string button,string title,string expected){
         bool shown=false;
         var close=window.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(delegate{
             Window dialog=null;
             foreach(Window candidate in Application.Current.Windows)
-                if(candidate!=window&&candidate.IsVisible&&candidate.Title=="Victory Control Center"){dialog=candidate;break;}
+                if(candidate!=window&&candidate.IsVisible&&candidate.Title==title){dialog=candidate;break;}
             if(dialog!=null){shown=FindChild<TextBlock>(dialog,t=>t.Text.Contains(expected))!=null;dialog.Close();}
         }));
-        Click("LaunchGame");close.Abort();Check(shown,"Launch explains: "+expected);
+        Click(button);close.Abort();Check(shown,button+" explains: "+expected);
     }
     static void Snapshot(FrameworkElement element,string file){
         element.UpdateLayout();
@@ -59,7 +60,7 @@ sealed partial class LauncherWindow {
         var gameFile=Path.Combine(fixture,Program.GameName);
         File.WriteAllText(gameFile,"TEST FIXTURE — not a game executable");
         var view=(FrameworkElement)window.Content;
-        var shortcuts=new[]{"","HomeGraphicsNav","HomeCache","HomeDiagnostics","HomePerformance","HomeTasks","HomeVersion"};
+        var shortcuts=new[]{"","HomeGraphicsNav","HomeCache","HomeDiagnostics","HomePerformance","HomeTasks","HomeMods","HomeVersion"};
         for(int i=0;i<pageNames.Length;i++){
             Click("Nav"+pageNames[i]);window.UpdateLayout();
             for(int j=0;j<pageNames.Length;j++)Check(Find<FrameworkElement>("Page"+pageNames[j]).Visibility==(i==j?Visibility.Visible:Visibility.Collapsed),"Navigation "+i+"/"+j);
@@ -71,6 +72,14 @@ sealed partial class LauncherWindow {
             Snapshot(view,"page-"+pageNames[i]+".png");
             if(i>0){Click("NavHome");Click(shortcuts[i]);Check(Find<TextBlock>("PageTitle").Text==pageTitles[i],"Home shortcut "+i);}
         }
+        Click("NavMods");
+        Check(Find<Button>("DownloadGhst").IsEnabled&&!Find<Button>("InstallGhst").IsEnabled&&
+            Find<TextBlock>("ModLibraryPath").Text==GhstMod.Library(root),"Empty GHST library and disabled install");
+        Click("GhstReleases");
+        Check(testProjectUrl==GhstMod.ReleasePage,"GHST Chinese release link");
+        Check(Find<TextBox>("GhstManualPath").Text==GhstMod.ManualFolder(root)&&
+            Find<TextBlock>("GhstManualHelp").Text.Contains(GhstMod.Dll)&&Find<Button>("OpenGhstManualFolder").IsEnabled,
+            "GHST card shows its offline folder and DLL name");
         Click("NavHome");game.Text="";Check(!precompile.IsEnabled&&placeholder.Visibility==Visibility.Visible,"Missing game guard");
         CheckLaunchNotice("尚未选择游戏目录");
         game.Text=Path.Combine(root,"missing-game");CheckLaunchNotice("当前游戏目录不存在或无法访问");
@@ -82,23 +91,65 @@ sealed partial class LauncherWindow {
         try{
             CheckLaunchNotice("未找到 darner.exe");
             File.WriteAllText(layer,"invalid layer fixture");CheckLaunchNotice("不是有效的 Windows x64 EXE");
+            File.Copy(System.Reflection.Assembly.GetExecutingAssembly().Location,layer,true);
+            RefreshBinary();
+            Check(binary.Usable&&!binary.CanRun&&precompile.IsEnabled,"Unconfirmed manual layers can open the precompile prompt");
+            CheckActionNotice("Precompile","确认手动版本","确认后允许使用此文件");
+            Check(!VictoryUpdater.Inspect(layer).CanRun&&!runtime.OwnActive,"Cancel leaves the manual layer untrusted and idle");
         }finally{File.Delete(layer);File.Move(parked,layer);RefreshBinary();}
+        capabilities=VictoryCapabilities.Parse("Commands:\n  play   Play\nOptions:\n","Usage: darner play [EXE]\n  --set <VALUE>  Set\n","");
+        capabilities.Hash=binary.Hash;
+        RefreshState();
+        Check(precompile.IsEnabled,"Unsupported preload remains clickable for an explanation");
+        CheckActionNotice("Precompile","Victory Control Center","未声明支持 preload 命令");
+        Check(!runtime.OwnActive,"Unsupported preload does not start a task");
+        capabilities=new VictoryCapabilities();
+        RefreshBinary();
         var beforeSwitch=CapturePreferences();
         Select(layerChoice,"larp");
         Check(UsesLarp&&Find<FrameworkElement>("LarpGraphics").Visibility==Visibility.Visible&&
             Find<FrameworkElement>("DarnerGraphics").Visibility==Visibility.Collapsed,"Larp has a separate graphics panel");
         Check(!precompile.IsEnabled&&!Find<Button>("RollbackVersion").IsEnabled,"Darner-only actions are unavailable under Larp");
         CheckLaunchNotice("Larp Windows NVIDIA 完整包");
+        try{
+            string bin=Path.Combine(LarpLayer.Root,"bin");
+            foreach(string folder in new[]{"D3D12","shader-replace","fsr","dlss"})Directory.CreateDirectory(Path.Combine(bin,folder));
+            File.Copy(typeof(Program).Assembly.Location,LarpLayer.Executable);
+            RefreshBinary();
+            Check(larpProblem==""&&larpVersion==""&&launch.IsEnabled&&
+                Find<TextBlock>("CapabilityStatus").Text.Contains("启动时可确认继续"),"Manual Larp is available with a warning");
+            CheckActionNotice("LaunchGame","确认手动 Larp",larpHash);
+            Check(!runtime.OwnActive&&!LarpManualConfirmed,"Cancelling manual Larp leaves it idle");
+        }finally{Directory.Delete(LarpLayer.Root,true);RefreshBinary();}
         window.UpdateLayout();Snapshot(view,"page-LarpHome.png");
         Click("HomeGraphicsNav");window.UpdateLayout();Snapshot(view,"page-LarpGraphics.png");
         Check(Convert.ToString(((ComboBoxItem)larpScale.Items[0]).Content).Contains("性能")&&
             Convert.ToString(((ComboBoxItem)larpFrameLimit.Items[0]).Content).Contains("60 FPS"),
             "Larp displays resolved graphics settings instead of a generic default");
+        Check(!larpSuperUltrawide.IsEnabled&&Convert.ToString(((ComboBoxItem)larpSharpening.Items[0]).Content).Contains("关闭")&&
+            Convert.ToString(((ComboBoxItem)larpExposure.Items[0]).Content).Contains("0.0 EV")&&
+            Convert.ToString(((ComboBoxItem)larpReflex.Items[0]).Content).Contains("开启"),
+            "Larp shows actual advanced defaults and locks 32:9 before verification");
+        larpVersion=LarpLayer.Release;
+        RefreshLarpOptions();
+        Select(larpResolution,LarpGraphicsOptions.SuperUltrawide);
+        Check(larpSuperUltrawide.IsEnabled&&CaptureLarpGraphics().Resolution==LarpGraphicsOptions.SuperUltrawide,
+            "Larp v1.1.8 exposes 32:9");
+        larpVersion=LarpLayer.PreviousRelease;
+        RefreshLarpOptions();
+        Check(!larpSuperUltrawide.IsEnabled&&Find<TextBlock>("LarpGraphicsNotice").Visibility==Visibility.Visible,
+            "Larp reports an incompatible saved 32:9 setting after downgrade");
+        larpVersion="";
+        Select(larpSharpening,"0.3");Select(larpExposure,"-0.25");Select(larpReflex,"boost");
         Select(larpResolution,"2560x1440");Select(larpUpscaler,"off");Select(larpFrameMode,"dlss:2x");
         Check(Find<TextBlock>("LarpGraphicsNotice").Visibility==Visibility.Visible,"Larp detects disabled upscaling with frame generation");
         Select(larpUpscaler,"dlss");Select(larpFrameLimit,"40");
         Check(Find<TextBlock>("LarpGraphicsNotice").Visibility==Visibility.Collapsed&&CapturePreferences().LarpGraphics.FrameLimit=="40",
             "Larp graphics selections are captured");
+        var advancedPanel=Find<Expander>("LarpAdvanced");
+        advancedPanel.IsExpanded=true;window.UpdateLayout();Snapshot(view,"page-LarpAdvanced.png");
+        Check(larpSharpening.IsVisible&&larpSharpening.IsEnabled&&larpExposure.IsVisible&&larpReflex.IsVisible,"Larp advanced graphics expand");
+        advancedPanel.IsExpanded=false;
         Click("NavCache");
         Check(Find<TextBlock>("CachePageDetail").Text.Contains("暂不支持全量预编译")&&precompile.Visibility==Visibility.Collapsed,
             "Larp cache page explains incremental compilation");
@@ -107,6 +158,9 @@ sealed partial class LauncherWindow {
         Select(layerChoice,"darner");
         Check(!UsesLarp&&Find<FrameworkElement>("DarnerGraphics").Visibility==Visibility.Visible,"Switch back to Darner");
         Check(CapturePreferences().LarpGraphics.Resolution=="2560x1440","Switching back keeps Larp graphics");
+        var advanced=CapturePreferences().LarpGraphics;
+        Check(advanced.Sharpening=="0.3"&&advanced.Exposure=="-0.25"&&advanced.Reflex=="boost",
+            "Switching back keeps Larp advanced graphics");
         SetLarpGraphics(beforeSwitch.LarpGraphics);
         Click("NavHome");
         Check(VideoDemoUrl=="https://www.bilibili.com/video/BV1s61XzRENf"&&Find<Button>("VideoDemo").IsEnabled,"Video demo URL");

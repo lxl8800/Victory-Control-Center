@@ -65,9 +65,19 @@ static class VictoryUpdater {
         using(var h=SHA256.Create())return BitConverter.ToString(h.ComputeHash(stream)).Replace("-","").ToLowerInvariant();
     }
     internal static bool IsWin64Exe(string path){
-        using(var stream=File.OpenRead(path))return ReadWin64Header(stream);
+        using(var stream=File.OpenRead(path))return ReadWin64Header(stream,false);
     }
-    static bool ReadWin64Header(Stream stream){
+    internal static bool TryReadWin64Identity(string path,bool dll,out long size,out string hash){
+        hash="";
+        using(var stream=File.OpenRead(path)){
+            size=stream.Length;
+            if(!ReadWin64Header(stream,dll))return false;
+            stream.Position=0;
+            hash=HashStream(stream);
+            return true;
+        }
+    }
+    static bool ReadWin64Header(Stream stream,bool dll=false){
         using(var reader=new BinaryReader(stream,Program.UTF8,true)){
             if(stream.Length<256||reader.ReadUInt16()!=0x5A4D)return false;
             stream.Position=0x3c;
@@ -78,7 +88,7 @@ static class VictoryUpdater {
             ushort sections=reader.ReadUInt16();
             stream.Position=offset+20;
             ushort optional=reader.ReadUInt16(),flags=reader.ReadUInt16();
-            if(sections==0||optional<112||offset+24L+optional+40L*sections>stream.Length||(flags&2)==0||(flags&0x2000)!=0)return false;
+            if(sections==0||optional<112||offset+24L+optional+40L*sections>stream.Length||(flags&2)==0||((flags&0x2000)!=0)!=dll)return false;
             return reader.ReadUInt16()==0x20b;
         }
     }
@@ -214,7 +224,11 @@ static class VictoryUpdater {
         finally{if(File.Exists(temp))File.Delete(temp);}
     }
     internal static void DownloadVerified(VictoryRelease r,string temp,Action<long,long> report=null,Func<bool> cancelled=null){
-        if(!r.CanDownload)throw new InvalidDataException("上游未提供 EXE 附件，请查看官方发布页的下载说明。");
+        DownloadVerifiedBinary(r,temp,false,report,cancelled);
+    }
+    internal static void DownloadVerifiedBinary(VictoryRelease r,string temp,bool dll,Action<long,long> report=null,Func<bool> cancelled=null){
+        string kind=dll?"DLL":"EXE";
+        if(!r.CanDownload)throw new InvalidDataException("上游未提供 "+kind+" 附件，请查看官方发布页的下载说明。");
         EnableTls();
         using(var c=new Client())using(var input=c.OpenRead(r.Url))using(var output=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){
             byte[] buffer=new byte[65536];long done=0;int count,last=-1;
@@ -227,9 +241,12 @@ static class VictoryUpdater {
             }
         }
         if(cancelled!=null&&cancelled())throw new OperationCanceledException("下载已取消。");
-        if(new FileInfo(temp).Length!=r.Size)throw new InvalidDataException("文件大小不一致，更新已取消。");
-        if(!EqualHash(HashFile(temp),r.Hash))throw new InvalidDataException("SHA-256 不一致，更新已取消。");
-        if(!IsWin64Exe(temp))throw new InvalidDataException("下载的文件不是有效的 Windows x64 EXE。");
+        long size;
+        string hash;
+        bool valid=TryReadWin64Identity(temp,dll,out size,out hash);
+        if(size!=r.Size)throw new InvalidDataException("文件大小不一致，更新已取消。");
+        if(!valid)throw new InvalidDataException("下载的文件不是有效的 Windows x64 "+kind+"。");
+        if(!EqualHash(hash,r.Hash))throw new InvalidDataException("SHA-256 不一致，更新已取消。");
     }
     internal static void Install(string temp,string destination){
         if(File.Exists(destination))File.Replace(temp,destination,null);

@@ -133,8 +133,10 @@ sealed class LauncherPreferences {
         try{
             var p=new LauncherPreferences{GameDirectory=@"D:\My Game",CacheDirectory=@"D:\Shader Cache",ConsoleMode="series-x",Resolution="4k",SeriesSOutput="1440",Dlss="performance",FrameType="auto",FrameCount=3,Fps="60",Preload=true,MouseKeyboard=true,AutoGraphics=true};
             p.CompatibilityLayer="larp";p.LarpConsoleMode="series-x";p.LarpGraphics.Resolution="2560x1440";
+            p.LarpGraphics.Sharpening="0.3";p.LarpGraphics.Exposure="-0.25";p.LarpGraphics.Reflex="boost";
             p.Save(path);var q=Load(path);
             if(q.CompatibilityLayer!="larp"||q.LarpConsoleMode!="series-x"||q.LarpGraphics.Resolution!="2560x1440")return false;
+            if(q.LarpGraphics.Sharpening!="0.3"||q.LarpGraphics.Exposure!="-0.25"||q.LarpGraphics.Reflex!="boost")return false;
             if(q.GameDirectory!=p.GameDirectory||q.CacheDirectory!=p.CacheDirectory||q.ConsoleMode!=p.ConsoleMode||q.Resolution!=p.Resolution||q.SeriesSOutput!=p.SeriesSOutput||q.Dlss!=p.Dlss||q.FrameType!=p.FrameType||q.FrameCount!=3||q.Fps!="60"||!q.Preload||!q.MouseKeyboard||!q.AutoGraphics)return false;
             string args=q.Arguments(Path.Combine(q.GameDirectory,Program.GameName));
             if(args!="play \"D:\\My Game\\game_scarlett_master.exe\" --res 4k --dlss performance --fg-type auto --fps 60 --framegen 3 --preload --set VICTORY_MNK=1")return false;
@@ -146,6 +148,11 @@ sealed class LauncherPreferences {
             q.Dlss="off";if(q.MenuValues(true)["DARNER_MENU_S_OUT"]!="")return false;
             if(Load(BackupPath(path)).ConsoleMode!="series-x")return false;
             var fields=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(File.ReadAllText(path));fields.Remove("CacheDirectory");fields.Remove("SeriesSOutput");
+            var larpFields=(Dictionary<string,object>)fields["LarpGraphics"];
+            larpFields.Remove("Sharpening");larpFields.Remove("Exposure");larpFields.Remove("Reflex");
+            File.WriteAllText(path,new JavaScriptSerializer().Serialize(fields),Program.UTF8);
+            q=Load(path);
+            if(q.LarpGraphics.Resolution!="2560x1440"||q.LarpGraphics.Sharpening!=""||q.LarpGraphics.Exposure!=""||q.LarpGraphics.Reflex!="")return false;
             fields.Remove("CompatibilityLayer");fields.Remove("LarpConsoleMode");fields.Remove("LarpGraphics");
             File.WriteAllText(path,new JavaScriptSerializer().Serialize(fields),Program.UTF8);
             q=Load(path);if(q.CacheDirectory!=""||q.SeriesSOutput!="1080"||q.CompatibilityLayer!="darner"||q.LarpConsoleMode!="series-s"||q.LarpGraphics.Resolution!="")return false;

@@ -10,7 +10,9 @@ sealed class VictoryBinary {
     public bool Usable, Verified, UserTrusted, Darner;
     public string Hash="", Tag="", Error="";
     internal bool CanRun { get { return Usable&&(Verified||UserTrusted); } }
-    internal bool HasDarnerOptions { get { return CanRun&&Darner&&VictoryUpdater.EqualHash(Hash,DarnerOptions.Hash); } }
+    internal bool UsesDarnerRun {get{return CanRun&&Darner&&DarnerOptions.VerifiedRunVersion(Hash)!="";}}
+    internal bool HasDarnerOptions { get { return CanRun&&Darner&&(VictoryUpdater.EqualHash(Hash,DarnerOptions.Hash)||UsesDarnerSettingsV3||UsesDarnerRun); } }
+    internal bool UsesDarnerSettingsV3 { get { return CanRun&&Darner&&VictoryUpdater.EqualHash(Hash,DarnerOptions.SettingsV3Hash); } }
     internal bool Matches(VictoryBinary other){
         return other!=null&&Usable&&other.Usable&&Darner==other.Darner&&VictoryUpdater.EqualHash(Hash,other.Hash);
     }
@@ -22,6 +24,7 @@ sealed class VictoryRelease {
 }
 static class VictoryUpdater {
     internal const string Repo="https://git.gtahub.st/TrustNo1/Darner";
+    internal const string Releases=Repo+"/releases/";
     const string PreviousRepo="https://codefloe.com/TrustNo1/Darner";
     const string CodebergRepo="https://codeberg.org/TrustNo1-Coder/Darner";
     static string SourcePath { get { return Path.Combine(Path.GetDirectoryName(Program.ShellPath),"darner-release-source.txt"); } }
@@ -61,7 +64,7 @@ static class VictoryUpdater {
     internal static string HashFile(string path){
         using(var stream=File.OpenRead(path))return HashStream(stream);
     }
-    static string HashStream(Stream stream){
+    internal static string HashStream(Stream stream){
         using(var h=SHA256.Create())return BitConverter.ToString(h.ComputeHash(stream)).Replace("-","").ToLowerInvariant();
     }
     internal static bool IsWin64Exe(string path){
@@ -100,6 +103,13 @@ static class VictoryUpdater {
                 b.Usable=ReadWin64Header(stream);
                 stream.Position=0;
                 b.Hash=HashStream(stream);
+                string runVersion=DarnerOptions.VerifiedRunVersion(b.Hash,stream.Length);
+                if(b.Usable&&runVersion!=""){
+                    b.Verified=true;b.Darner=true;b.Tag=runVersion;return b;
+                }
+                if(b.Usable&&stream.Length==DarnerOptions.SettingsV3Size&&EqualHash(b.Hash,DarnerOptions.SettingsV3Hash)){
+                    b.Verified=true;b.Darner=true;b.Tag=DarnerOptions.SettingsV3Release;return b;
+                }
             }
             if(!b.Usable){b.Error="文件不是有效的 Windows x64 EXE";return b;}
             if(EqualHash(b.Hash,Program.DarnerHash)){b.Verified=true;b.Darner=true;b.Tag=Program.DarnerRelease;return b;}
@@ -173,7 +183,7 @@ static class VictoryUpdater {
             if(digest.StartsWith("sha256:",StringComparison.OrdinalIgnoreCase)){apiHash=digest.Substring(7);if(!IsHash(apiHash))throw new InvalidDataException("附件 SHA-256 格式异常。");}
         }
         string body=Value(root,"body"),bodyHash="";
-        foreach(Match m in Regex.Matches(body,@"(?im)^\s*`?darner\.exe`?\s*,\s*SHA-256\s*:?[ \t]*`?([0-9a-f]{64})\b")){
+        foreach(Match m in Regex.Matches(body,@"(?im)^[ \t]*(?:`?darner\.exe`?[ \t]*,[ \t]*SHA-256[ \t]*:?|SHA-?256[ \t]+of[ \t]+`?darner\.exe`?[ \t]*:)[ \t]*`?([0-9a-f]{64})\b")){
             string found=m.Groups[1].Value;
             if((bodyHash!=""&&!EqualHash(bodyHash,found))||(apiHash!=""&&!EqualHash(apiHash,found)))throw new InvalidDataException("发布记录中的 SHA-256 不一致。");
             bodyHash=found;
@@ -254,7 +264,7 @@ static class VictoryUpdater {
     }
     internal static bool TestReleaseParsing(){
         const string old=CodebergRepo;
-        if(NormalizeSource("  "+Repo+"/  ")!=Repo||NormalizeSource(Repo+"/releases")!=Repo||NormalizeSource(old+"/releases/latest")!=old||
+        if(NormalizeSource("  "+Repo+"/  ")!=Repo||NormalizeSource(Releases)!=Repo||NormalizeSource(old+"/releases/latest")!=old||
            ReleasesEndpoint(Repo)!="https://git.gtahub.st/api/v1/repos/TrustNo1/Darner/releases"||
            ReleasesEndpoint(PreviousRepo)!="https://codefloe.com/api/v1/repos/TrustNo1/Darner/releases"||
            ReleasesEndpoint(old)!="https://codeberg.org/api/v1/repos/TrustNo1-Coder/Darner/releases"||
@@ -266,6 +276,9 @@ static class VictoryUpdater {
         string hash=Program.DarnerHash,notes="`darner.exe`, SHA-256 `"+hash+"`";
         var serializer=new JavaScriptSerializer();
         string test=serializer.Serialize(new{tag_name="v-test",draft=false,prerelease=false,body=notes,assets=new[]{new{name=Asset,size=1024,browser_download_url=url}}});
+        string updated=serializer.Serialize(new{tag_name="v-test",body="sha256 of darner.exe: "+hash,assets=new[]{new{name=Asset,size=1024,browser_download_url=url}}});
+        var updatedRelease=ParseRelease(updated);
+        if(!updatedRelease.CanDownload||!EqualHash(updatedRelease.Hash,hash))return false;
         var releases=ParseHistory("[null,42,"+test.Replace("\"draft\":false","\"draft\":true")+","+test+"]");
         if(!ParseRelease(test).CanDownload||releases.Count!=1||!EqualHash(releases[0].Hash,hash))return false;
         string manual=serializer.Serialize(new{tag_name="v-test",draft=false,prerelease=false,body=notes,assets=new object[0]});

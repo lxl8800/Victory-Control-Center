@@ -58,9 +58,16 @@ sealed class CacheLocation {
             string exe=Program.Exe;
             var current=VictoryUpdater.Inspect(exe);
             if(!current.CanRun||!current.Matches(binary))throw new InvalidOperationException("兼容层文件已变化，请刷新。");
+            string selected=proposedDirectory??OverrideDirectory;
+            if(current.UsesDarnerRun){
+                location.Root=DarnerOptions.RunFolder(cwd,true,selected);
+                if(PathsOverlap(DarnerOptions.RunFolder(cwd,false),location.Root))
+                    throw new InvalidDataException("缓存目录不能和 Darner 的存档目录重叠。");
+                return location;
+            }
+            VictoryCapabilities.RequireCommand(exe,"config");
             var start=VictoryCapabilities.Probe(exe,"config",cwd);
             string probe=VictoryCapabilities.IsolateDarnerHome(start);
-            string selected=proposedDirectory??OverrideDirectory;
             Program.ConfigureLayer(start,current.Darner,selected);
             string stderr;
             string output=VictoryCapabilities.ReadProbe(start,6000,out stderr);
@@ -93,6 +100,15 @@ sealed class CacheLocation {
             var c=VictoryCapabilities.Detect(binary);
             var preview=Resolve(cwd,binary);
             var task=Resolve(cwd,binary,true);
+            if(binary.UsesDarnerRun){
+                string picked=Path.Combine(cwd,"separate cache"),home=Path.Combine(cwd,"picked home");
+                Directory.CreateDirectory(newHome);
+                File.WriteAllText(Path.Combine(newHome,"folders.txt"),"DARNER_HOME="+home+"\nDARNER_CACHE_DIR="+picked,Program.UTF8);
+                return c.Known&&RuntimeManager.SamePath(preview.Root,Path.Combine(newHome,"cache-next"))&&
+                    RuntimeManager.SamePath(task.Root,preview.Root)&&RuntimeManager.SamePath(Resolve(cwd,binary).Root,picked)&&
+                    RuntimeManager.SamePath(DarnerOptions.RunFolder(cwd,false),Path.Combine(home,"data"))&&
+                    RuntimeManager.SamePath(Resolve(cwd,binary,true,oldHome).Root,oldHome)&&File.Exists(old);
+            }
             if(!RuntimeManager.SamePath(preview.Root,Path.Combine(oldHome,"cache"))||
                 !RuntimeManager.SamePath(task.Root,Path.Combine(newHome,"cache")))return false;
             File.WriteAllText(toml,"[paths]\ncache_dir = 'test-custom-cache'\n",Program.UTF8);

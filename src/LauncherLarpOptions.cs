@@ -23,7 +23,7 @@ sealed partial class LauncherWindow {
         larpReflex=WireLarpChoice("LarpReflex",LarpGraphicsOptions.ReflexModes,"关闭","开启","增强");
         larpConsole.SelectionChanged+=OnLarpSelection;
         larpSuperUltrawide=FindChoice(larpResolution,LarpGraphicsOptions.SuperUltrawide);
-        larpSuperUltrawide.ToolTip="原生 32:9 适用于 Larp v1.1.8 Windows NVIDIA 与游戏 1.0.2.1。";
+        larpSuperUltrawide.ToolTip="原生 32:9 适用于 VCC 已适配并校验通过的 Larp Windows NVIDIA（从 v1.1.8 起）与游戏 1.0.2.1。";
         ToolTipService.SetShowOnDisabled(larpSuperUltrawide,true);
     }
 
@@ -90,7 +90,7 @@ sealed partial class LauncherWindow {
         SetConfiguredLabel(larpSharpening,picture.Sharpening=="off"?"关闭":NumericPictureLabel(picture.Sharpening,0,1,""),"游戏配置");
         SetConfiguredLabel(larpExposure,NumericPictureLabel(picture.Exposure=="off"?"0":picture.Exposure,-2,2," EV"),"游戏配置");
         SetConfiguredLabel(larpReflex,ChoiceLabel(larpReflex,picture.Reflex),"游戏配置");
-        larpSuperUltrawide.IsEnabled=larpVersion==LarpLayer.Release;
+        larpSuperUltrawide.IsEnabled=LarpLayer.SupportsSuperUltrawide(larpVersion);
         larpSuperUltrawide.Opacity=larpSuperUltrawide.IsEnabled?1:0.6;
         larpSharpening.IsEnabled=upscaler=="dlss"||upscaler=="fsr";
         larpScale.IsEnabled=upscaling;

@@ -231,7 +231,14 @@
   <TextBlock Grid.Column="1" Text="模组" FontWeight="SemiBold" FontSize="13" Foreground="{Binding Foreground,RelativeSource={RelativeSource AncestorType=Button}}"/>
  </Grid>
 </Button>
-<Button x:Name="NavVersion" Background="Transparent" BorderBrush="Transparent" Padding="12,11" Margin="0,0,0,5"><Grid Width="146"><Grid.ColumnDefinitions><ColumnDefinition Width="30"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock x:Name="NavVersionIcon" Text="&#xE895;" FontFamily="Segoe MDL2 Assets" FontSize="16" VerticalAlignment="Center" Foreground="#A0A7B2"/><TextBlock Grid.Column="1" Text="版本与文件" FontWeight="SemiBold" FontSize="13" Foreground="{Binding Foreground,RelativeSource={RelativeSource AncestorType=Button}}"/></Grid></Button></StackPanel></ScrollViewer>
+<Button x:Name="NavVersion" Background="Transparent" BorderBrush="Transparent" Padding="12,11" Margin="0,0,0,5"><Grid Width="146"><Grid.ColumnDefinitions><ColumnDefinition Width="30"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock x:Name="NavVersionIcon" Text="&#xE895;" FontFamily="Segoe MDL2 Assets" FontSize="16" VerticalAlignment="Center" Foreground="#A0A7B2"/><TextBlock Grid.Column="1" Text="版本与文件" FontWeight="SemiBold" FontSize="13" Foreground="{Binding Foreground,RelativeSource={RelativeSource AncestorType=Button}}"/></Grid></Button>
+<Button x:Name="NavAiTutorial" Background="Transparent" BorderBrush="Transparent" Padding="12,11" Margin="0,0,0,5">
+ <Grid Width="146">
+  <Grid.ColumnDefinitions><ColumnDefinition Width="30"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+  <TextBlock x:Name="NavAiTutorialIcon" Text="&#xE82D;" FontFamily="Segoe MDL2 Assets" FontSize="16" VerticalAlignment="Center" Foreground="#A0A7B2"/>
+  <TextBlock Grid.Column="1" Text="AI 教程" FontWeight="SemiBold" FontSize="13" Foreground="{Binding Foreground,RelativeSource={RelativeSource AncestorType=Button}}"/>
+ </Grid>
+</Button></StackPanel></ScrollViewer>
       <Border Grid.Row="2" Background="#20262D" CornerRadius="8" Padding="11" Margin="0,12,0,0"><StackPanel><TextBlock Text="独立兼容层" FontSize="12" FontWeight="SemiBold"/><TextBlock Text="配置自动保存" FontSize="11" Foreground="#A0A7B2" Margin="0,5,0,0"/></StackPanel></Border>
      </Grid>
     </Border>
@@ -240,7 +247,7 @@
      <Grid Margin="22,18,22,16"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
       <StackPanel Width="150" Margin="0,0,14,0"><TextBlock x:Name="PageTitle" Text="游戏主页" FontSize="26" FontWeight="Bold"/><WrapPanel Orientation="Horizontal" Margin="0,6,0,0"><TextBlock x:Name="PageSubtitle" Text="HOME" FontFamily="Segoe UI" FontSize="11" Foreground="#A0A7B2" VerticalAlignment="Center"/><Border Background="#252B32" CornerRadius="5" Padding="7,3" Margin="10,0,0,0"><TextBlock x:Name="VersionLabel" Text="检测版本中" FontFamily="Segoe UI" FontSize="11" Foreground="#B5BEC9"/></Border></WrapPanel></StackPanel>
       <WrapPanel x:Name="HeaderActions" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center">
-       <Button x:Name="MagnetShare" Content="大葱哥磁力" Width="104" Height="42" Margin="0,0,9,6" Padding="8,7" ToolTip="查看磁力链接，复制或用 BT 客户端打开"/>
+       <Button x:Name="MagnetShare" Content="大葱哥分享" Width="104" Height="42" Margin="0,0,9,6" Padding="8,7" ToolTip="查看迅雷网盘分享，点击更多查看磁力链接"/>
        <Button x:Name="UpdateLatest" Content="更新兼容层" Width="112" Height="42" Margin="0,0,9,6" Padding="8,7"/>
        <Button x:Name="ProjectUpdates" Content="查看项目更新" Width="112" Height="42" Margin="0,0,9,6" Padding="8,7" ToolTip="打开 VCC 项目的 GitHub Releases 发布页"/>
        <Button x:Name="DomesticShare" Content="国内网盘" Width="85" Height="42" Margin="0,0,9,6" Padding="8,7"/>
@@ -363,22 +370,60 @@
    <WrapPanel Margin="0,0,0,6">
     <TextBlock Text="GHST Trainer · 简体中文" Style="{StaticResource Section}" VerticalAlignment="Center" Margin="0,0,10,0"/>
     <Border Background="#263246" BorderBrush="#3E536F" BorderThickness="1" CornerRadius="6" Padding="8,3" VerticalAlignment="Center">
-     <TextBlock Text="VCC 安装 · Darner" Foreground="#BED5F3" FontSize="12"/>
+     <TextBlock Text="支持 Darner / Larp" Foreground="#BED5F3" FontSize="12"/>
     </Border>
    </WrapPanel>
    <TextBlock x:Name="GhstVersion" Style="{StaticResource MutedText}" Margin="0,0,0,10"/>
-   <TextBlock Text="单人模式修改器，支持生成载具、传送和调整天气。通过 Darner 进游戏后按 F4 打开。" TextWrapping="Wrap" Margin="0,0,0,10"/>
+   <TextBlock Text="单人模式修改器，支持生成载具、传送和调整天气。进游戏后按 F4 打开。" TextWrapping="Wrap" Margin="0,0,0,10"/>
    <TextBlock x:Name="GhstStatus" Text="尚未下载" TextWrapping="Wrap" Margin="0,0,0,6"/>
-   <TextBlock x:Name="DarnerModPath" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+   <TextBlock x:Name="GhstLoadPath" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,0,0,12"/>
    <WrapPanel>
     <Button x:Name="DownloadGhst" Content="下载" Style="{StaticResource Primary}" Margin="0,0,8,8" Padding="14,9" MinHeight="39"/>
-    <Button x:Name="InstallGhst" Content="安装到 Darner" Margin="0,0,8,8" Padding="14,9" MinHeight="39" IsEnabled="False"/>
+    <Button x:Name="InstallGhst" Content="安装" Margin="0,0,8,8" Padding="14,9" MinHeight="39" IsEnabled="False"/>
     <Button x:Name="GhstReleases" Content="中文版发布页" Margin="0,0,8,8" Padding="14,9" MinHeight="39"/>
    </WrapPanel>
+   <CheckBox x:Name="GhstMoney" Content="启用金钱功能（故事模式）" IsEnabled="False" HorizontalAlignment="Left" Margin="0,8,0,6"/>
+   <TextBlock x:Name="GhstMoneyDetail" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,0,0,8"/>
    <TextBlock Text="从网盘安装" Style="{StaticResource Section}" Margin="0,10,0,6"/>
    <TextBlock x:Name="GhstManualHelp" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,0,0,8"/>
    <TextBox x:Name="GhstManualPath" IsReadOnly="True" TextWrapping="Wrap" Padding="10,7" Margin="0,0,0,8" AutomationProperties.Name="GHST 手动放置目录"/>
    <Button x:Name="OpenGhstManualFolder" Content="打开 GHST 放置目录" HorizontalAlignment="Left" Padding="14,9" MinHeight="39"/>
+  </StackPanel>
+ </Border>
+</StackPanel>
+<StackPanel x:Name="PageAiTutorial" Visibility="Collapsed">
+ <Border Style="{StaticResource CardStyle}" Padding="18">
+  <StackPanel>
+   <TextBlock Text="找人代充 AI 会员" Style="{StaticResource Section}" Margin="0,0,0,10"/>
+   <Button x:Name="AiTopUp" Content="打开第三方代充页面" HorizontalAlignment="Left" Padding="14,9" MinHeight="39" ToolTip="wzyp.cn"/>
+  </StackPanel>
+ </Border>
+ <Border Style="{StaticResource CardStyle}" Padding="18">
+  <StackPanel>
+   <TextBlock Text="自己开卡付费" Style="{StaticResource Section}" Margin="0,0,0,12"/>
+   <Button x:Name="AiCardVideo" Content="开卡视频教程" HorizontalAlignment="Left" Padding="14,9" MinHeight="39" Margin="0,0,0,8" ToolTip="www.bilibili.com"/>
+   <Button x:Name="AiCardBlog" Content="博客教程" HorizontalAlignment="Left" Padding="14,9" MinHeight="39" Margin="0,0,0,12" ToolTip="lxl8800.com"/>
+   <Border Background="#14171C" BorderBrush="#30353E" BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,12">
+    <StackPanel>
+     <Button x:Name="AiRoogooRegister" HorizontalAlignment="Left" Padding="14,9" MinHeight="39" Margin="0,0,0,8">
+      <TextBlock Text="Roogoo 注册入口：https://wap.roogoo.shop/register?inviteCode=tsz9c5" TextWrapping="Wrap"/>
+     </Button>
+     <StackPanel Orientation="Horizontal">
+      <TextBlock Text="激活码：" VerticalAlignment="Center" Margin="0,0,8,8"/>
+      <TextBox x:Name="AiRoogooCode" Text="tsz9c5" IsReadOnly="True" Width="86" Height="32" Margin="0,0,0,8" VerticalContentAlignment="Center" AutomationProperties.Name="Roogoo 激活码"/>
+     </StackPanel>
+     <TextBlock x:Name="AiRoogooTerms" Text="通过本链接注册，可按页面活动享受免费开卡、7 天 0 费率试用等权益；具体活动、费率和权益以 Roogoo 页面实时显示为准。" Style="{StaticResource MutedText}" TextWrapping="Wrap"/>
+    </StackPanel>
+   </Border>
+   <TextBlock x:Name="AiOkxProvidedAddress" Text="欧易注册地址 ： https://www.rwzqhxmcpvk.org/join/92524947" Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,0,0,8"/>
+   <WrapPanel>
+    <Button x:Name="AiOkxRegister" Content="打开欧易官方注册页" Padding="14,9" MinHeight="39" Margin="0,0,8,8" ToolTip="www.okx.com"/>
+    <Button x:Name="AiRechargeVideo" Content="怎么充值" Padding="14,9" MinHeight="39" Margin="0,0,8,8" ToolTip="www.bilibili.com"/>
+    <Button x:Name="AiPhoneVideo" Content="国外号码教程" Padding="14,9" MinHeight="39" Margin="0,0,8,8" ToolTip="www.bilibili.com"/>
+   </WrapPanel>
+   <Button x:Name="AiPhoneCard" HorizontalAlignment="Left" Padding="14,9" MinHeight="39">
+    <TextBlock Text="电话卡：https://h5.kitesim.co/register?invite=C72VXG" TextWrapping="Wrap"/>
+   </Button>
   </StackPanel>
  </Border>
 </StackPanel>

@@ -27,7 +27,8 @@ static class ReleasePicker {
         footer.Children.Add(cancel);footer.Children.Add(install);
         combo.SelectionChanged+=delegate{
             var item=combo.SelectedItem as ComboBoxItem;var r=item==null?null:item.Tag as VictoryRelease;
-            if(r==null)return;details.Text=(r.CanDownload?"":"上游未在此版本附带 EXE。请按官方发布页说明下载 darner.exe，核对 SHA-256 后放到 VCC 同目录。\n\n")+"发布日期："+r.Published+"\nSHA-256："+r.Hash+"\n\n上游发布说明（原文）\n"+r.Notes;
+            if(r==null)return;details.Text=(r.CanDownload?"":"上游未在此版本附带 EXE。请按官方发布页说明下载 darner.exe，核对 SHA-256 后放到 VCC 同目录。\n\n")+"发布日期："+r.Published+"\nSHA-256："+r.Hash+
+                (VictoryUpdater.EqualHash(r.Hash,DarnerOptions.SettingsV3Hash)?"\n\n"+DarnerOptions.SettingsV3Notice:"")+"\n\n上游发布说明（原文）\n"+r.Notes;
             install.Content=r.CanDownload?"下载并安装":"打开官方发布页";
             install.IsEnabled=!r.CanDownload||local==null||!local.CanRun||!VictoryUpdater.EqualHash(local.Hash,r.Hash);
         };

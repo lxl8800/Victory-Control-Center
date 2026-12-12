@@ -70,7 +70,7 @@ sealed partial class LauncherWindow {
         Fill(dlss,GraphicsOptions.DlssModes,DlssLabels);
         Fill(fgType,GraphicsOptions.FrameTypes,"自动（按显卡选择）","NVIDIA DLSS 插帧","FSR 3 插帧（需 DLSS）","AMD FSR 4 / 3.1","游戏自身缩放（关闭插帧）");
         Fill(framegen,GraphicsOptions.FrameCounts,"关闭（便于排查卡顿或闪黑）","2X（可先试）","3X","4X","5X","6X");
-        Fill(fps,GraphicsOptions.FrameLimits,"无上限","30 FPS","60 FPS","120 FPS");
+        Fill(fps,GraphicsOptions.FrameLimits,"无上限","30 FPS","40 FPS","60 FPS","120 FPS","144 FPS","240 FPS");
         WireDarnerOptions();
         layerChoice=Find<ComboBox>("CompatibilityLayer");
         larpConsole=Find<ComboBox>("LarpConsole");
@@ -88,7 +88,7 @@ sealed partial class LauncherWindow {
         Find<Button>("HardwareInfo").Click+=delegate{ModernDialog.Show(window,hardware.Details+"\n\n"+hardware.RecommendationReason(),"本机硬件检测",MessageBoxButton.OK,MessageBoxImage.Information);};
         Find<Button>("OpenDataFolder").Click+=delegate{OpenData();};
         Find<Button>("ClearShaders").Click+=delegate{ShowCache();};
-        Find<Button>("GitHub").Click+=delegate{OpenUrl();};
+        Find<Button>("GitHub").Click+=delegate{OpenLayerReleases();};
         Find<Button>("ProgramFolder").Click+=delegate{OpenProgramFolder();};
         launch.Click+=delegate{Launch();};update.Click+=delegate{UpdateLatest();};
         taskStatus=Find<TextBlock>("TaskStatus");cacheStatus=Find<TextBlock>("CacheStatus");
@@ -228,22 +228,34 @@ sealed partial class LauncherWindow {
         if(binary.HasDarnerOptions!=hadDarnerOptions)UpdateOptions();
         RefreshLayerUi();RefreshCacheNotice();RefreshState();RefreshCapabilityUi();if(window.IsLoaded&&!testMode)StartCapabilityProbe();
     }
+    const string TestPrecompileNotice="测试版本不能提前编译，请直接进入游戏。";
+    string PrecompileNotice(){
+        if(!UsesLarp)return "";
+        return LarpLayer.IsCandidate(larpVersion)?TestPrecompileNotice:"Larp 暂不支持全量预编译，请直接进入游戏。";
+    }
     void RefreshLayerUi(){
         bool larp=UsesLarp;
         Find<FrameworkElement>("LarpGraphics").Visibility=larp?Visibility.Visible:Visibility.Collapsed;
         Find<FrameworkElement>("DarnerGraphics").Visibility=larp?Visibility.Collapsed:Visibility.Visible;
         Find<Button>("OpenLarpFolder").Visibility=larp?Visibility.Visible:Visibility.Collapsed;
         Find<TextBlock>("CachePageTitle").Text=larp?"Larp 缓存":"着色器预编译";
-        Find<TextBlock>("CachePageDetail").Text=larp?"Larp 暂不支持全量预编译。每次启动先等已知管线预热完成；正式游玩前，可分几次进游戏跑一跑常玩的区域，让首次遇到的管线边跑边编并写入缓存。新场景或新特效仍可能触发补编。":
+        string precompileNotice=PrecompileNotice();
+        Find<TextBlock>("CachePageDetail").Text=larp?precompileNotice+" 启动时可等待已知管线预热，首次遇到的新场景或特效会在游戏中补编。":
             "提前转换着色器和预热全部已知渲染管线，减少首次进入游戏时的卡顿。编译可以中断后继续，日志中可能出现上游不支持的转换项。";
+        string cacheNotice=larp?LarpLayer.CacheNotice(larpVersion):"";
+        if(cacheNotice!="")Find<TextBlock>("CachePageDetail").Text=cacheNotice+"\n"+Find<TextBlock>("CachePageDetail").Text;
+        else if(!larp&&binary.UsesDarnerRun)
+            Find<TextBlock>("CachePageDetail").Text+="\n"+DarnerOptions.RunNotice;
+        else if(!larp&&binary.UsesDarnerSettingsV3)
+            Find<TextBlock>("CachePageDetail").Text+="\n"+DarnerOptions.SettingsV3Notice;
         Find<FrameworkElement>("DarnerCacheHelp").Visibility=larp?Visibility.Collapsed:Visibility.Visible;
-        precompile.Visibility=larp?Visibility.Collapsed:Visibility.Visible;
         Find<Button>("ClearShaders").Content=larp?"打开 Larp 缓存目录":"打开缓存管理";
         Find<TextBlock>("SettingsKey").Text=larp?"F10":"F1";
         Find<TextBlock>("MonitorKey").Text=larp?"F9":"F3";
-        Find<Button>("GitHub").Content=larp?"Larp 最新发布":"Darner 最新发布";
-        Find<TextBlock>("LayerUpdateHelp").Text=larp?"从 Larp 发布页下载完整包或匹配的更新包，将完整包解压到 VCC 同目录的 Larp 文件夹。":
-            "顶部「更新兼容层」默认从 GTA HUB 查询 Darner 正式版。查询失败时可更换仓库地址；无 EXE 附件时，按发布页的说明下载。";
+        Find<Button>("GitHub").Content=larp?"Larp 发布页":"Darner 发布页";
+        Find<TextBlock>("LayerUpdateHelp").Text=larp?"点击「获取 Larp」打开官方发布列表。首次安装请选择与你的系统和显卡匹配的 FULL 包。VCC 可校验 Windows NVIDIA 的 v1.3.1 正式版，也支持 v1.3.0 和已适配的候选版。升级请按发布说明保留 data 和 cache。":
+            "顶部「更新兼容层」默认从 GTA HUB 查询 Darner 正式版。查询失败时可更换仓库地址；无 EXE 附件时，按发布页的说明下载。"+
+            (binary.UsesDarnerRun?"\n"+DarnerOptions.RunNotice:binary.UsesDarnerSettingsV3?"\n"+DarnerOptions.SettingsV3Notice:"");
         update.Content=larp?"获取 Larp":"更新兼容层";
         if(larp){
             Find<TextBlock>("LarpRayTracingStatus").Text=LarpLayer.RayTracingStatus(RuntimeManager.LogDirectory);
@@ -267,7 +279,6 @@ sealed partial class LauncherWindow {
         RefreshCapabilityUi();
         string problem=p!=null?capabilities.PlayProblem(p):capabilities.CommandProblem(cmd,all);
         if(problem!=""){
-            if(cmd=="preload"&&all)problem+="\n\n请换用支持 preload --all 的 Darner 版本，例如 v2026.12.04.01。";
             Error(problem);return false;
         }
         return true;
@@ -290,31 +301,38 @@ sealed partial class LauncherWindow {
         bool known=capabilities.Known&&VictoryUpdater.EqualHash(capabilities.Hash,binary.Hash);
         var label=Find<TextBlock>("CapabilityStatus");
         label.Text=capabilityLoading?"正在检测兼容层命令行…":known?capabilities.Summary:capabilities.Error!=""?capabilities.Summary:"参数能力待检测 · 仅执行可信兼容层";
-        SetGraphicsNotice("CapabilityWarning",known?capabilities.PlayProblem(CapturePreferences()):"尚未确认当前兼容层参数；启动前将检查。");
+        var selected=CapturePreferences();
+        string problem=known?capabilities.PlayProblem(selected):"尚未确认当前兼容层参数；启动前将检查。";
+        string skipped=known?capabilities.SkippedSettings(selected):"";
+        SetGraphicsNotice("CapabilityWarning",problem!=""?problem:skipped!=""?"此版本将跳过："+skipped+"。":"");
         bool seriesS=Choice<string>(console)=="series-s";
         string dlssMode=Choice<string>(dlss),frameType=Choice<string>(fgType);
         bool pcFsr=DarnerOptions.PcFsr(frameType,hardware,binary.HasDarnerOptions);
         bool fsr=GraphicsOptions.UsesFsr(frameType,pcFsr);
-        bool canSetFrames=!known||capabilities.Flag("--framegen");
-        bool canSelectSeriesS=!known||capabilities.Flag("--series-s");
+        bool modern=binary.UsesDarnerRun;
+        bool legacyKnown=known&&!modern;
+        bool canSetFrames=!known||modern||capabilities.Flag("--framegen");
+        bool canSelectSeriesS=!known||(capabilities.UsesRun?capabilities.Value("--console","series-s"):capabilities.Flag("--series-s"));
         ((ComboBoxItem)console.Items[1]).IsEnabled=canSelectSeriesS;
         res.IsEnabled=!seriesS||GraphicsOptions.SeriesSCanEnlarge(dlssMode,frameType,binary.HasDarnerOptions&&pcFsr);
         res.ToolTip=seriesS?"开 DLSS 或新版 AMD 超分后可选较高输出；游戏自身缩放使用 1080P。":null;
         if(seriesS)foreach(ComboBoxItem item in res.Items)if(Equals(item.Tag,"4k"))item.IsEnabled=binary.HasDarnerOptions;
         var unavailableGroups=new List<string>();
         if(!canSelectSeriesS)unavailableGroups.Add("Series S");
-        if(!seriesS&&SetSupportedValues(res,"--res",known))unavailableGroups.Add("输出模式");
-        if(SetSupportedValues(dlss,"--dlss",known)&&dlss.IsEnabled)unavailableGroups.Add("DLSS 档位");
+        if(!seriesS&&SetSupportedValues(res,"--res",legacyKnown))unavailableGroups.Add("输出模式");
+        if(SetSupportedValues(dlss,"--dlss",legacyKnown)&&dlss.IsEnabled)unavailableGroups.Add("DLSS 档位");
         if(seriesS)foreach(ComboBoxItem item in dlss.Items)
             if(Equals(item.Tag,"dlaa"))item.IsEnabled=false;
-        if(SetSupportedValues(fgType,"--fg-type",known))unavailableGroups.Add("图形 / 插帧技术");
+        if(SetSupportedValues(fgType,"--fg-type",legacyKnown))unavailableGroups.Add("图形 / 插帧技术");
         foreach(ComboBoxItem item in framegen.Items){
             int count=(int)item.Tag;
             item.IsEnabled=count==0||canSetFrames&&(!fsr||count<=2);
         }
-        if(SetSupportedValues(fps,"--fps",known))unavailableGroups.Add("帧率上限");
-        preload.IsEnabled=!known||capabilities.Flag("--preload");
-        bool canSelectFsr=!known||capabilities.Value("--fg-type","fsr4");
+        if(SetSupportedValues(fps,"--fps",legacyKnown))unavailableGroups.Add("帧率上限");
+        if(!modern)foreach(ComboBoxItem item in fps.Items)
+            if(DarnerOptions.RunOnlyFps((string)item.Tag))item.IsEnabled=false;
+        preload.IsEnabled=!known||modern||capabilities.Flag("--preload");
+        bool canSelectFsr=!known||modern||capabilities.Value("--fg-type","fsr4");
         Find<Button>("ExperimentalFsr").IsEnabled=canSelectFsr;
         RefreshGraphicsLocks(seriesS,pcFsr,fsr,canSetFrames,binary.HasDarnerOptions&&canSelectFsr,unavailableGroups);
         RefreshDarnerOptions();
@@ -365,9 +383,10 @@ sealed partial class LauncherWindow {
         bool hasGame=File.Exists(GameFile()),larp=UsesLarp;
         bool occupied=runtime!=null&&runtime.IsBusy;
         bool idle=!updating&&!occupied,darnerActions=idle&&!larp;
-        precompile.IsEnabled=darnerActions&&binary.Usable&&hasGame;
-        precompile.ToolTip=binary.Usable&&!binary.CanRun?"点击后先确认手动版本的来源，再检查全量预编译支持。":
-            "点击后检查当前兼容层是否支持全量预编译。";
+        precompile.IsEnabled=idle;
+        string notice=PrecompileNotice();
+        precompile.ToolTip=notice!=""?notice:!larp&&binary.Usable&&!binary.CanRun?
+            "点击后先确认手动版本的来源，再检查全量预编译支持。":"点击后检查当前兼容层是否支持全量预编译。";
         Find<Button>("RollbackVersion").IsEnabled=darnerActions&&File.Exists(VictoryUpdater.RollbackPath);
         Find<Button>("SelectRelease").IsEnabled=darnerActions;
         bool canCancel=updating&&updateWorker!=null;
@@ -388,7 +407,7 @@ sealed partial class LauncherWindow {
         if(larp){
             usable=larpProblem=="";
             verified=usable&&larpVersion!="";
-            versionLabel.Text=verified?"Larp "+larpVersion:usable?"Larp 手动版本":"Larp 待验证";
+            versionLabel.Text=verified?"Larp "+larpVersion+(LarpLayer.IsCandidate(larpVersion)?" · 测试版":""):usable?"Larp 手动版本":"Larp 待验证";
             badge.Text=verified?"● Larp SHA-256 校验通过":usable?(LarpManualConfirmed?"● 手动版本 · 已确认":"● 手动版本 · 哈希未匹配"):"● Larp 需要安装或验证";
             gameStatus=!usable?larpProblem:hasGame?"已检测到游戏主程序 · 可在 VCC 画质页设置 Larp。":chooseGame;
             if(usable&&!verified)gameStatus+="\n"+LarpVerificationStatus();
@@ -431,8 +450,10 @@ sealed partial class LauncherWindow {
     }
     bool Running(){return (runtime!=null&&runtime.OwnActive)||(!testMode&&RuntimeProcess.Any());}
     string LarpVerificationStatus(){
+        string cacheNotice=LarpLayer.CacheNotice(larpVersion);
         if(larpProblem!="")return larpProblem;
-        if(larpVersion!="")return "Larp "+larpVersion+" · Windows NVIDIA · SHA-256 验证通过";
+        if(larpVersion!="")return "Larp "+larpVersion+" · Windows NVIDIA · SHA-256 验证通过"+
+            (cacheNotice!=""?"\n"+cacheNotice:"");
         return LarpLayer.ManualNotice+(LarpManualConfirmed?" 已在本次打开 VCC 时确认。":" 启动时可确认继续。");
     }
     bool ConfirmManualLarp(string hash){
@@ -458,7 +479,7 @@ sealed partial class LauncherWindow {
         VictoryUpdater.TrustManual(displayedHash,binary.Darner);RefreshBinary();
         return binary.CanRun&&VictoryUpdater.EqualHash(displayedHash,binary.Hash);
     }
-    void UpdateLatest(){if(UsesLarp)OpenUrl();else CheckReleases(false);}
+    void UpdateLatest(){if(UsesLarp)OpenLayerReleases();else CheckReleases(false);}
     void Launch(){
         try{
             if(updating){Error((vccUpdating?"VCC 启动器":"兼容层")+"正在更新或查询版本，请等操作完成后再启动。");return;}
@@ -489,19 +510,46 @@ sealed partial class LauncherWindow {
             if(selected.ConsoleMode=="series-s"&&selected.SeriesSOutput=="4k"&&selected.Dlss!="off"&&!binary.HasDarnerOptions){Error("Series S 4K 输出需要 Darner "+DarnerOptions.Release+"。请更新兼容层，或改用 1440P / 1080P。");return;}
             if(selected.FrameType=="fsr4"&&ModernDialog.Show(window,"当前选择 PC FSR / FSR 4 实验模式。此模式不能保证在 AMD 或其他显卡上正常运行；出现异常请恢复本机自动推荐。是否继续？","实验性图形模式",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
             if(!EnsureCapabilities("play",selected))return;
-            if(!EnsureGameComponents(selected))return;
+            string skipped=capabilities.SkippedSettings(selected);
+            if(skipped!=""&&ModernDialog.Show(window,"当前版本将跳过："+skipped+"。\n\n是否继续启动？",
+                "兼容层参数",MessageBoxButton.YesNo,MessageBoxImage.Information,MessageBoxResult.Yes)!=MessageBoxResult.Yes)return;
+            if((!capabilities.UsesRun||binary.UsesDarnerRun)&&!EnsureGameComponents(selected))return;
             string cwd=Path.GetDirectoryName(Path.GetFullPath(gameFile));
             if(!PrepareLayer(cwd))return;
             SavePreferences();
+            string arguments=capabilities.GameArguments(gameFile,selected,binary);
+            if(capabilities.UsesRun){
+                runtime.Start(binary,"游戏 / 启动任务",arguments,cwd,true,null,null,binary.UsesDarnerRun?selected:null,hardware);
+                return;
+            }
+            string menuPath=binary.UsesDarnerSettingsV3?Path.Combine(Program.ConfiguredDarnerHome(cwd),"darner-settings.txt"):
+                Program.MenuPath(binary.Darner,cwd);
+            bool migrateMenu=false;
+            if(binary.UsesDarnerSettingsV3&&File.Exists(menuPath)){
+                uint version=DarnerOptions.ReadSettingsVersion(menuPath);
+                if(version>3){Error("Darner 配置来自更新的格式，请使用兼容的 Darner 版本。");return;}
+                migrateMenu=version<3;
+            }
+            if(migrateMenu&&ModernDialog.Show(window,DarnerOptions.SettingsV3Notice+
+                "\n\n本次启动由 Darner 迁移配置，部分 F1 专用画质项将在下次从 VCC 启动时同步。继续吗？",
+                "Darner 首次启动",MessageBoxButton.YesNo,MessageBoxImage.Information)!=MessageBoxResult.Yes)return;
             // Upstream F1 menu can override CLI flags. Sync only settings owned by this launcher.
-            Program.WriteSettings(Program.MenuPath(binary.Darner,cwd),selected.MenuValues(binary.Darner,binary.HasDarnerOptions,DarnerOptions.PcFsr(selected.FrameType,hardware,binary.HasDarnerOptions)));
-            runtime.Start(binary,"游戏 / 启动任务",selected.Arguments(gameFile,binary.Darner,binary.HasDarnerOptions),cwd,true,null);
+            if(!migrateMenu&&skipped==""){
+                var values=selected.MenuValues(binary.Darner,binary.HasDarnerOptions,DarnerOptions.PcFsr(selected.FrameType,hardware,binary.HasDarnerOptions));
+                if(binary.UsesDarnerSettingsV3)values[DarnerOptions.SettingsVersionKey]="3";
+                Program.WriteSettings(menuPath,values);
+            }
+            if(binary.UsesDarnerSettingsV3&&capabilities.Flag("--set")){
+                string notice;
+                arguments+=GhstMod.DarnerLaunchArgument(GhstMod.InstalledDll(cwd),out notice);
+            }
+            runtime.Start(binary,"游戏 / 启动任务",arguments,cwd,true,null);
         }catch(Exception e){Error(e.Message);}
     }
     bool PrepareLayer(string cwd){
         string exe=Program.Exe;
         if(!ConfirmBinaryIdentity(exe))return false;
-        if(binary.Darner)Program.MigrateDarnerData(exe,cwd);
+        if(binary.Darner&&!binary.UsesDarnerRun&&!capabilities.UsesRun)Program.MigrateDarnerData(exe,cwd);
         return true;
     }
     void PrepareLarpSaves(string gameFile){
@@ -528,18 +576,21 @@ sealed partial class LauncherWindow {
         return false;
     }
     void Precompile(){
-        if(UsesLarp)return;
         try{
             if(updating||Running()){runtime.Refresh();runtime.Show();return;}
+            RefreshBinary();
+            string notice=PrecompileNotice();
+            if(notice!=""){Error(notice);return;}
             if(!File.Exists(GameFile())){Error("请先选择有效的游戏目录。");return;}
             if(!ConfirmBinary()||!EnsureCapabilities("preload",null,true))return;
             SavePreferences();
             if(ModernDialog.Show(window,"将调用上游全量着色器预编译，不会进入游戏。\n\n中文任务窗口显示真实进度和日志；中断后可继续。部分依赖画质的变体可能在启动游戏时补充编译。是否开始？","预编译着色器",MessageBoxButton.YesNo,MessageBoxImage.Information)!=MessageBoxResult.Yes)return;
-            string path=Path.GetDirectoryName(Path.GetFullPath(GameFile()));
+            string gameFile=Path.GetFullPath(GameFile());
+            string path=Path.GetDirectoryName(gameFile);
             if(!PrepareLayer(path))return;
             var loc=CacheLocation.Resolve(path,binary);
             var record=BeginCacheRecord("preload",loc,path);
-            runtime.Start(binary,"全量预编译着色器","preload "+Program.Quote(path.TrimEnd('\\'))+" --all"+(binary.HasDarnerOptions?DarnerOptions.LanguageArg(Choice<string>(darnerLanguage)):""),path,true,delegate{
+            runtime.Start(binary,"全量预编译着色器",capabilities.PreloadArguments(gameFile,path,Choice<string>(darnerLanguage)),path,true,delegate{
                 if(File.Exists(GameFile())&&String.Equals(path,Path.GetDirectoryName(Path.GetFullPath(GameFile())),StringComparison.OrdinalIgnoreCase))Launch();
                 else Error("游戏目录已改变，为避免启动错误游戏，未自动启动。");
             },delegate(int code,bool stopped,CompileProgress progress){FinishCacheRecord(record,code,stopped,progress);});
@@ -574,23 +625,32 @@ sealed partial class LauncherWindow {
             runtime.Start(binary,name,cmd,cwd,true,null);
         }catch(Exception e){Error(e.Message);}
     }
-    readonly string[] pageNames={"Home","Graphics","Cache","Diagnostics","Performance","Tasks","Mods","Version"};
-    readonly string[] pageTitles={"游戏主页","画质设置","着色器缓存","环境诊断","性能报告","运行任务","模组","版本与文件"};
-    readonly string[] pageSubtitles={"HOME","GRAPHICS","SHADERS","DIAGNOSTICS","PERFORMANCE","TASKS","MODS","VERSIONS"};
+    readonly string[] pageNames={"Home","Graphics","Cache","Diagnostics","Performance","Tasks","Mods","Version","AiTutorial"};
+    readonly string[] pageTitles={"游戏主页","画质设置","着色器缓存","环境诊断","性能报告","运行任务","模组","版本与文件","AI 教程"};
+    readonly string[] pageSubtitles={"HOME","GRAPHICS","SHADERS","DIAGNOSTICS","PERFORMANCE","TASKS","MODS","VERSIONS","AI TUTORIALS"};
     bool perfLoading=false,perfSelecting=false;
     PerformanceReport perfReport;
     string perfPath="";
     internal const string VideoDemoUrl="https://www.bilibili.com/video/BV1s61XzRENf";
     const string DomesticShareUrl="https://pan.quark.cn/s/eef83650800d";
+    internal const string XunleiShareUrl="https://pan.xunlei.com/s/VP8PAvA-FZkZIt75QH0D1XsOA1?pwd=m8au";
     internal const string MagnetShareUri="magnet:?xt=urn:btih:465d6a0eac381e68ca77115f44f19f0c968b9590&tr=udp://open.tracker.cl:1337/announce";
     void On(string name,Action action){Find<Button>(name).Click+=delegate{action();};}
     void WireNavigation(){
         var shortcuts=new[]{"","HomeGraphicsNav","HomeCache","HomeDiagnostics","HomePerformance","HomeTasks","HomeMods","HomeVersion"};
-        for(int i=0;i<pageNames.Length;i++){int ix=i;Action go=delegate{Navigate(ix);};On("Nav"+pageNames[i],go);if(i>0)On(shortcuts[i],go);}
+        for(int i=0;i<pageNames.Length;i++){int ix=i;Action go=delegate{Navigate(ix);};On("Nav"+pageNames[i],go);if(i>0&&i<shortcuts.Length)On(shortcuts[i],go);}
+        On("AiTopUp",delegate{OpenProjectPage("https://wzyp.cn/shop/gptcodex");});
+        On("AiCardVideo",delegate{OpenProjectPage("https://www.bilibili.com/video/BV1Xh3Q6AEa1/");});
+        On("AiCardBlog",delegate{OpenProjectPage("https://lxl8800.com/html/index.html#/main/article/fc933e58-8387-449f-971c-da4fe3bb84e2");});
+        On("AiRoogooRegister",delegate{OpenProjectPage("https://wap.roogoo.shop/register?inviteCode=tsz9c5");});
+        On("AiOkxRegister",delegate{OpenProjectPage("https://www.okx.com/join/92524947");});
+        On("AiRechargeVideo",delegate{OpenProjectPage("https://www.bilibili.com/video/BV1x13Q6XE5b");});
+        On("AiPhoneVideo",delegate{OpenProjectPage("https://www.bilibili.com/video/BV11BGg6gEDt");});
+        On("AiPhoneCard",delegate{OpenProjectPage("https://h5.kitesim.co/register?invite=C72VXG");});
         On("VideoDemo",delegate{try{Process.Start(new ProcessStartInfo(VideoDemoUrl){UseShellExecute=true});}catch(Exception e){Error("无法打开视频演示："+e.Message);}});
         Find<Button>("DomesticShare").ToolTip="在浏览器中打开夸克网盘分享页";
         On("DomesticShare",OpenDomesticShare);
-        On("MagnetShare",delegate{ModernDialog.ShowMagnet(window,MagnetShareUri);});
+        On("MagnetShare",delegate{ModernDialog.ShowShare(window,XunleiShareUrl,MagnetShareUri);});
         On("PresetFast",delegate{ApplyPreset(0);});On("PresetBalanced",delegate{ApplyPreset(1);});On("PresetQuality",delegate{ApplyPreset(2);});
         Find<Button>("ExperimentalFsr").Click+=delegate{EnableExperimentalFsr();};
         Find<Button>("GraphicsComponents").Click+=delegate{ShowDiagnostics();RefreshGraphicsComponents();};
@@ -599,7 +659,7 @@ sealed partial class LauncherWindow {
         Find<Button>("OpenWindowsMemory").Click+=delegate{try{Process.Start("SystemPropertiesPerformance.exe");}catch(Exception e){Error(e.Message);}};
         Find<Button>("OpenTaskLogs").Click+=delegate{try{runtime.OpenLogs(false);}catch(Exception e){Error(e.Message);}};
         Find<Button>("OpenGameLogs").Click+=delegate{try{if(UsesLarp)runtime.OpenLogs(false);else runtime.OpenLogs(true);}catch(Exception e){Error(e.Message);}};
-        Find<Button>("HistoryReleases").Click+=delegate{try{Process.Start(UsesLarp?LarpLayer.Releases:VictoryUpdater.LoadSource()+"/releases");}catch(Exception e){Error(e.Message);}};
+        Find<Button>("HistoryReleases").Click+=delegate{OpenLayerReleases();};
         Find<Button>("SelectRelease").Click+=delegate{CheckReleases(true);};
         Find<Button>("RollbackVersion").Click+=delegate{RollbackVersion();};
         On("CancelUpdate",CancelCurrentUpdate);On("CancelVccUpdate",CancelCurrentUpdate);
@@ -644,7 +704,7 @@ sealed partial class LauncherWindow {
         }catch{label.Text="图形组件：无法读取";}
     }
     void EnableExperimentalFsr(){
-        if(capabilities.Known&&!capabilities.Value("--fg-type","fsr4")){Error("当前版本未声明支持 PC FSR 实验模式。");return;}
+        if(capabilities.Known&&!binary.UsesDarnerRun&&!capabilities.Value("--fg-type","fsr4")){Error("当前版本未声明支持 PC FSR 实验模式。");return;}
         if(!testMode&&ModernDialog.Show(window,"此功能使用上游 --fg-type fsr4 的 PC FSR 实验路径，而非普通 FSR 3。\n当前版本未保证 AMD 显卡可正常渲染或启动；可能出现黑屏、闪退或画面异常。\n\n先仅尝试超分（插帧关闭），成功后可手动选 2X 插帧。是否应用实验配置？","PC FSR 实验模式",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
         var p=CapturePreferences();p.Dlss="off";p.FrameType="fsr4";p.FrameCount=0;p.AutoGraphics=false;ApplyGraphicsOnly(p);
     }
@@ -798,20 +858,33 @@ sealed partial class LauncherWindow {
             if(updating||Running()){runtime.Refresh();runtime.Show();return;}
             if(!ConfirmBinary()||!EnsureCapabilities("clear-shaders")||!EnsureCapabilities("config"))return;
             string cwd=CacheLocation.WorkingDirectory(game.Text.Trim());
+            string args="clear-shaders";
+            if(binary.UsesDarnerRun){
+                DarnerOptions.RunFolder(cwd,true,CacheLocation.OverrideDirectory,true);
+                string file=GameFile();
+                if(!File.Exists(file)){Error("请先选择有效的游戏目录。");return;}
+                var settings=Path.Combine(DarnerOptions.RunFolder(cwd,false),LarpLayer.TitleId(cwd).ToString("X8"),"settings.ini");
+                if(!String.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("DARNER_PIPELINE_CACHE_DIR"))||
+                    File.Exists(settings)&&Array.Exists(File.ReadAllLines(settings),line=>line.TrimStart().StartsWith("pipeline_cache_dir",StringComparison.OrdinalIgnoreCase))){
+                    Error("单独的管线目录需要在 Darner F1 的工具页核对后清理。");return;
+                }
+                args+=" "+Program.Quote(Path.GetFullPath(file));
+            }
             var loc=CacheLocation.Resolve(cwd,binary,true);
             if(!loc.Known){Error("实际缓存路径未确认，已取消清理："+loc.Error);return;}
             if(ModernDialog.Show(window,"将调用上游 clear-shaders，清理下列实际缓存目录中的 shaders 与 pipelines（包含仍有效的缓存）：\n\n"+loc.Root+"\n\n下次游戏运行或预编译需要重建。按当前上游命令设计，游戏存档、配置、日志、images 和显卡驱动自身缓存不受影响。\n\n这不是仅清理过期项，是否确认清理全部？","清理全部着色器缓存",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
             if(!PrepareLayer(cwd))return;
             var checkedLoc=CacheLocation.Resolve(cwd,binary,true);
             if(!checkedLoc.Known||!String.Equals(checkedLoc.Root,loc.Root,StringComparison.OrdinalIgnoreCase)){Error("缓存路径发生变化或无法确认，已取消清理。");return;}
+            if(binary.UsesDarnerRun)DarnerOptions.RunFolder(cwd,true,CacheLocation.OverrideDirectory,true);
             var record=BeginCacheRecord("clear",loc,game.Text.Trim());
-            runtime.Start(binary,"清理着色器","clear-shaders",cwd,true,null,delegate(int code,bool stopped,CompileProgress progress){FinishCacheRecord(record,code,stopped,progress);});
+            runtime.Start(binary,"清理着色器",args,cwd,true,null,delegate(int code,bool stopped,CompileProgress progress){FinishCacheRecord(record,code,stopped,progress);});
         }catch(Exception e){Error(e.Message);}
     }
     void OpenDomesticShare(){
         try{Process.Start(new ProcessStartInfo(DomesticShareUrl){UseShellExecute=true});}catch(Exception e){Error("无法打开国内网盘："+e.Message);}
     }
-    void OpenUrl(){try{Process.Start(UsesLarp?LarpLayer.Releases+"/tag/"+LarpLayer.Release:VictoryUpdater.LoadSource()+"/releases/latest");}catch(Exception e){Error(e.Message);}}
+    void OpenLayerReleases(){OpenProjectPage(UsesLarp?LarpLayer.Releases:VictoryUpdater.Releases);}
     void Error(string m){ModernDialog.Show(window,m,"Victory Control Center",MessageBoxButton.OK,MessageBoxImage.Warning);}
     internal int Run(bool test){
         var app=new Application{ShutdownMode=test?ShutdownMode.OnLastWindowClose:ShutdownMode.OnExplicitShutdown};

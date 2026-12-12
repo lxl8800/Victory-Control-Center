@@ -69,28 +69,59 @@ static class ModernDialog {
         Button Make(string label,bool primary){
             return new Button{Content=label,Style=ButtonStyle(),Foreground=UiStyle.Brush(primary?"#16210D":"#E9EDF2"),Background=UiStyle.Brush(primary?"#A8E05F":"#252A32"),BorderBrush=UiStyle.Brush(primary?"#A8E05F":"#414955"),FontWeight=primary?FontWeights.SemiBold:FontWeights.Normal};
         }
-        internal TextBox AddLinkActions(string link,Action<string> copy,Action<string> open){
+        internal TextBox AddLink(Panel section,Panel actions,string name,string link,string copyLabel,string openLabel,string openError,bool primary,Action<string> copy,Action<string> open){
             var linkBox=new TextBox{Text=link,IsReadOnly=true,TextWrapping=TextWrapping.Wrap,FontFamily=new FontFamily("Consolas"),Padding=new Thickness(9),Margin=new Thickness(0,10,0,0),Background=UiStyle.Brush("#121519"),Foreground=UiStyle.Brush("#ECEEF2"),BorderBrush=UiStyle.Brush("#414955")};
-            System.Windows.Automation.AutomationProperties.SetName(linkBox,"磁力链接");
-            content.Children.Add(linkBox);
-            var status=new TextBlock{TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,8,0,0)};
-            content.Children.Add(status);
-            footer.Children.Clear();
-            Reject=Make("关闭",false);Reject.Click+=delegate{Close();};Reject.Margin=new Thickness(0,0,9,0);
-            Alternative=Make("复制链接",false);Alternative.Margin=new Thickness(0,0,9,0);
-            Alternative.Click+=delegate{
-                try{copy(link);status.Text="已复制，可以粘贴到迅雷或其他 BT 客户端。";}
-                catch(System.Runtime.InteropServices.ExternalException){status.Text="暂时无法写入剪贴板，请选中链接后按 Ctrl+C。";}
+            System.Windows.Automation.AutomationProperties.SetName(linkBox,name);
+            section.Children.Add(linkBox);
+            var status=new TextBlock{TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,8,0,0),Visibility=Visibility.Collapsed};
+            section.Children.Add(status);
+            Action<string> showStatus=delegate(string message){status.Text=message;status.Visibility=Visibility.Visible;};
+            var copyButton=Make(copyLabel,false);
+            copyButton.Margin=new Thickness(0,0,9,0);
+            copyButton.Click+=delegate{
+                try{copy(link);showStatus("已复制链接。");}
+                catch(System.Runtime.InteropServices.ExternalException){showStatus("暂时无法写入剪贴板，请选中链接后按 Ctrl+C。");}
             };
-            Accept=Make("用客户端打开",true);
-            const string openError="无法打开默认磁力客户端。请复制链接，到迅雷或其他 BT 客户端新建下载任务。";
-            Accept.Click+=delegate{
+            var openButton=Make(openLabel,primary);
+            openButton.Click+=delegate{
                 try{open(link);Close();}
-                catch(System.ComponentModel.Win32Exception){status.Text=openError;}
-                catch(InvalidOperationException){status.Text=openError;}
+                catch(System.ComponentModel.Win32Exception){showStatus(openError);}
+                catch(InvalidOperationException){showStatus(openError);}
             };
-            footer.Children.Add(Reject);footer.Children.Add(Alternative);footer.Children.Add(Accept);
+            actions.Children.Add(copyButton);actions.Children.Add(openButton);
             return linkBox;
+        }
+        internal Button AddReleasePageButton(Action open){
+            var button=Make("打开 Darner 发布页",false);
+            button.Margin=new Thickness(0,0,9,0);
+            button.Click+=delegate{open();};
+            footer.Children.Insert(footer.Children.IndexOf(Accept),button);
+            return button;
+        }
+        internal void AddShareLinks(string share,string magnet,Action<string> copy,Action<string> open){
+            footer.Children.Clear();
+            Reject=Make("关闭",false);
+            Reject.Margin=new Thickness(0,0,9,0);
+            Reject.Click+=delegate{Close();};
+            var more=Make("更多",false);
+            more.Margin=new Thickness(0,0,9,0);
+            footer.Children.Add(more);footer.Children.Add(Reject);
+            AddLink(content,footer,"迅雷网盘分享链接",share,"复制链接","打开迅雷网盘",
+                "无法打开浏览器。请复制链接后在浏览器中打开。",true,copy,open).Name="CloudShareLink";
+
+            var section=new StackPanel{Margin=new Thickness(0,16,0,0),Visibility=Visibility.Collapsed,Name="MagnetSection"};
+            section.Children.Add(new TextBlock{Text="磁力链接",FontWeight=FontWeights.SemiBold});
+            section.Children.Add(new TextBlock{Text="可复制下方链接，粘贴到迅雷或其他 BT 客户端。",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,5,0,0)});
+            var actions=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,10,0,0)};
+            AddLink(section,actions,"磁力链接",magnet,"复制磁力链接","用客户端打开",
+                "无法打开默认磁力客户端。请复制链接，到迅雷或其他 BT 客户端新建下载任务。",false,copy,open).Name="MagnetLink";
+            section.Children.Add(actions);
+            content.Children.Add(section);
+            more.Click+=delegate{
+                bool expand=section.Visibility==Visibility.Collapsed;
+                section.Visibility=expand?Visibility.Visible:Visibility.Collapsed;
+                more.Content=expand?"收起":"更多";
+            };
         }
     }
     internal static MessageBoxResult Show(Window owner,string message,string title="Victory Control Center",MessageBoxButton buttons=MessageBoxButton.OK,MessageBoxImage image=MessageBoxImage.Information,MessageBoxResult defaultResult=MessageBoxResult.None){
@@ -109,19 +140,20 @@ static class ModernDialog {
         d.Accept.Content="复制旧缓存";d.Alternative.Content="只切换位置";
         d.ShowDialog();return d.Result;
     }
-    internal static string RetryReleaseSource(Window owner,string failure,string attempted,bool notFound){
+    internal static string RetryReleaseSource(Window owner,string failure,string attempted,bool notFound,Action openReleasePage){
         string manual="手动更新：可从顶部「国内网盘」获取新版 darner.exe。核对来源和 SHA-256 后，先退出游戏、编译任务和 VCC，再用新版 darner.exe 替换启动器目录里的旧文件。";
         string reason=notFound?"Darner 仓库地址当前不可访问（404），暂时无法在线查询。":"版本查询失败："+failure;
         var d=new Dialog(owner,manual+"\n\n"+reason+"\n\n也可以粘贴可信的 Darner 仓库主页重新查询。验证成功的地址将保存。","查询兼容层版本",MessageBoxButton.OKCancel,MessageBoxImage.Warning,attempted);
+        d.AddReleasePageButton(openReleasePage);
         d.ShowDialog();return d.InputValue;
     }
-    static Dialog MagnetDialog(Window owner,string link,Action<string> copy,Action<string> open,out TextBox linkBox){
-        var d=new Dialog(owner,"可复制下方链接，粘贴到迅雷或其他支持磁力链接的 BT 客户端。已设置默认客户端时，也可以直接打开。","大葱哥磁力链接",MessageBoxButton.OK,MessageBoxImage.Information);
-        linkBox=d.AddLinkActions(link,copy,open);return d;
+    static Dialog ShareDialog(Window owner,string share,string magnet,Action<string> copy,Action<string> open){
+        var d=new Dialog(owner,"迅雷网盘分享链接","大葱哥分享",MessageBoxButton.OK,MessageBoxImage.Information);
+        d.AddShareLinks(share,magnet,copy,open);
+        return d;
     }
-    internal static void ShowMagnet(Window owner,string link){
-        TextBox linkBox;
-        MagnetDialog(owner,link,Clipboard.SetText,value=>System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(value){UseShellExecute=true}),out linkBox).ShowDialog();
+    internal static void ShowShare(Window owner,string share,string magnet){
+        ShareDialog(owner,share,magnet,Clipboard.SetText,value=>System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(value){UseShellExecute=true})).ShowDialog();
     }
     internal static bool Test(Window owner,string preview){
         var dialog=new Dialog(owner,"将调用上游全量着色器预编译，不会进入游戏。\n\n编译日志与实际进度将显示在任务窗口中。是否开始？","预编译着色器",MessageBoxButton.YesNo,MessageBoxImage.Information);
@@ -138,29 +170,56 @@ static class ModernDialog {
         var confirm=new Dialog(owner,"测试确认按钮","测试",MessageBoxButton.YesNo,MessageBoxImage.Information);
         confirm.Loaded+=delegate{confirm.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(delegate{confirm.Accept.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));}));};
         confirm.ShowDialog();if(confirm.Result!=MessageBoxResult.Yes)return false;
-        bool invalidShown=false;
+        bool invalidShown=false,releasePageOpened=false;
         var retry=new Dialog(owner,"版本查询失败：404","查询兼容层版本",MessageBoxButton.OKCancel,MessageBoxImage.Warning,"https://codeberg.org/TrustNo1-Coder/Darner");
+        var releasePage=retry.AddReleasePageButton(()=>releasePageOpened=true);
         retry.Loaded+=delegate{retry.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(delegate{
+            releasePage.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             retry.Input.Text="file:///C:/darner.exe";retry.Accept.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             invalidShown=retry.IsVisible&&retry.Validation.Visibility==Visibility.Visible&&retry.InputValue==null;
             if(retry.IsVisible){retry.Input.Text="  "+VictoryUpdater.Repo+"/  ";retry.Accept.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));}
         }));};
-        retry.ShowDialog();return invalidShown&&retry.InputValue==VictoryUpdater.Repo;
+        retry.ShowDialog();return releasePageOpened&&invalidShown&&retry.InputValue==VictoryUpdater.Repo;
     }
-    internal static bool TestMagnet(Window owner,string link){
-        string copied=null,opened=null;bool stayedOpen=false;
-        TextBox linkBox;
-        var d=MagnetDialog(owner,link,value=>copied=value,value=>{
-            if(opened==null){opened="failed";throw new System.ComponentModel.Win32Exception();}
+    internal static bool TestShare(Window owner,string share,string magnet){
+        string copied=null,opened=null;
+        bool passed=false;
+        var d=ShareDialog(owner,share,magnet,value=>copied=value,value=>{
             opened=value;
-        },out linkBox);
+            if(value==share)throw new System.ComponentModel.Win32Exception();
+        });
         d.Loaded+=delegate{d.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(delegate{
-            d.Alternative.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            d.Accept.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            stayedOpen=d.IsVisible;
-            if(stayedOpen)d.Accept.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var cloudBox=FindControl<TextBox>(d,box=>box.Name=="CloudShareLink");
+            var section=FindControl<StackPanel>(d,panel=>panel.Name=="MagnetSection");
+            var more=FindButton(d,"更多");
+            bool defaults=cloudBox.IsVisible&&cloudBox.IsReadOnly&&cloudBox.Text==share&&section.Visibility==Visibility.Collapsed;
+            Click(FindButton(d,"复制链接"));
+            Click(FindButton(d,"打开迅雷网盘"));
+            bool cloudActions=copied==share&&opened==share&&d.IsVisible;
+            Click(more);
+            d.UpdateLayout();
+            var magnetBox=FindControl<TextBox>(section,box=>box.Name=="MagnetLink");
+            bool expanded=section.IsVisible&&magnetBox.IsReadOnly&&magnetBox.Text==magnet;
+            Click(more);
+            bool collapsed=!magnetBox.IsVisible;
+            Click(more);
+            Click(FindButton(d,"复制磁力链接"));
+            Click(FindButton(d,"用客户端打开"));
+            passed=defaults&&cloudActions&&expanded&&collapsed&&copied==magnet&&opened==magnet&&!d.IsVisible;
+            if(d.IsVisible)d.Close();
         }));};
         d.ShowDialog();
-        return linkBox.IsReadOnly&&linkBox.Text==link&&copied==link&&opened==link&&stayedOpen;
+        return passed;
     }
+    static Button FindButton(DependencyObject parent,string label){return FindControl<Button>(parent,button=>Equals(button.Content,label));}
+    static T FindControl<T>(DependencyObject parent,Func<T,bool> match) where T:DependencyObject{
+        var control=parent as T;
+        if(control!=null&&match(control))return control;
+        for(int i=0;i<VisualTreeHelper.GetChildrenCount(parent);i++){
+            var child=FindControl<T>(VisualTreeHelper.GetChild(parent,i),match);
+            if(child!=null)return child;
+        }
+        return null;
+    }
+    static void Click(Button button){button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));}
 }

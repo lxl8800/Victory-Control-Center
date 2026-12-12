@@ -11,7 +11,7 @@ static class GraphicsOptions {
     internal static readonly string[] FrameTypes={"auto","dlss","fsr","fsr4","native"};
     internal static string DarnerFrameType(string value){return value=="native"?"auto":value;}
     internal static readonly int[] FrameCounts={0,2,3,4,5,6};
-    internal static readonly string[] FrameLimits={"1000","30","60","120"};
+    internal static readonly string[] FrameLimits={"1000","30","40","60","120","144","240"};
     internal static bool SeriesSCanEnlarge(string dlss,string frameType,bool pcFsr){
         return pcFsr||dlss!="off"&&frameType!="fsr4";
     }

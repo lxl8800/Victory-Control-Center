@@ -13,7 +13,7 @@ using System.Security.Cryptography;
 [assembly: System.Reflection.AssemblyFileVersion(Program.VersionString)]
 
 static class Program {
-    internal const string VersionString="4.1.51.0";
+    internal const string VersionString="4.1.69.0";
     internal const string Release = "v2026.11.29.05";
     internal const string ExpectedHash = "80612b22a3cb76503a361caf241afd54d110c64ffc2a6e0efd9b7edb30415a3f";
     internal const string GameName = "game_scarlett_master.exe";

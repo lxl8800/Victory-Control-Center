@@ -70,17 +70,46 @@ sealed partial class LauncherWindow {
                 Check(j==i?glyph.Foreground is LinearGradientBrush:glyph.Foreground is SolidColorBrush,"Sunset navigation "+i+"/"+j);
             }
             Snapshot(view,"page-"+pageNames[i]+".png");
-            if(i>0){Click("NavHome");Click(shortcuts[i]);Check(Find<TextBlock>("PageTitle").Text==pageTitles[i],"Home shortcut "+i);}
+            if(i>0&&i<shortcuts.Length){Click("NavHome");Click(shortcuts[i]);Check(Find<TextBlock>("PageTitle").Text==pageTitles[i],"Home shortcut "+i);}
         }
+        Click("NavAiTutorial");
+        var aiPage=Find<StackPanel>("PageAiTutorial");
+        Check(FindChild<TextBlock>(aiPage,t=>t.Text=="找人代充 AI 会员")!=null&&
+            FindChild<TextBlock>(aiPage,t=>t.Text=="自己开卡付费")!=null,"AI tutorial section headings");
+        var aiLinks=new Dictionary<string,string>{
+            {"AiTopUp","https://wzyp.cn/shop/gptcodex"},
+            {"AiCardVideo","https://www.bilibili.com/video/BV1Xh3Q6AEa1/"},
+            {"AiCardBlog","https://lxl8800.com/html/index.html#/main/article/fc933e58-8387-449f-971c-da4fe3bb84e2"},
+            {"AiRoogooRegister","https://wap.roogoo.shop/register?inviteCode=tsz9c5"},
+            {"AiOkxRegister","https://www.okx.com/join/92524947"},
+            {"AiRechargeVideo","https://www.bilibili.com/video/BV1x13Q6XE5b"},
+            {"AiPhoneVideo","https://www.bilibili.com/video/BV11BGg6gEDt"},
+            {"AiPhoneCard","https://h5.kitesim.co/register?invite=C72VXG"}
+        };
+        foreach(var link in aiLinks){
+            testProjectUrl=null;
+            Click(link.Key);
+            Check(testProjectUrl==link.Value,"AI tutorial link "+link.Key);
+        }
+        Check(((TextBlock)Find<Button>("AiRoogooRegister").Content).Text=="Roogoo 注册入口："+aiLinks["AiRoogooRegister"]&&
+            ((TextBlock)Find<Button>("AiPhoneCard").Content).Text=="电话卡："+aiLinks["AiPhoneCard"]&&
+            Find<TextBlock>("AiOkxProvidedAddress").Text=="欧易注册地址 ： https://www.rwzqhxmcpvk.org/join/92524947","AI tutorial displays full addresses");
+        Check(Find<TextBox>("AiRoogooCode").Text=="tsz9c5"&&Find<TextBox>("AiRoogooCode").IsReadOnly&&
+            Find<TextBlock>("AiRoogooTerms").Text=="通过本链接注册，可按页面活动享受免费开卡、7 天 0 费率试用等权益；具体活动、费率和权益以 Roogoo 页面实时显示为准。",
+            "Roogoo activation code and exact offer terms");
+        results.Add("PASS AI TUTORIAL: sidebar, two sections, eight links, full addresses and Roogoo activation details.");
         Click("NavMods");
         Check(Find<Button>("DownloadGhst").IsEnabled&&!Find<Button>("InstallGhst").IsEnabled&&
             Find<TextBlock>("ModLibraryPath").Text==GhstMod.Library(root),"Empty GHST library and disabled install");
+        var money=Find<CheckBox>("GhstMoney");
+        Check(!money.IsEnabled&&money.IsChecked==false,"GHST money switch is off and unavailable before install");
         Click("GhstReleases");
         Check(testProjectUrl==GhstMod.ReleasePage,"GHST Chinese release link");
         Check(Find<TextBox>("GhstManualPath").Text==GhstMod.ManualFolder(root)&&
             Find<TextBlock>("GhstManualHelp").Text.Contains(GhstMod.Dll)&&Find<Button>("OpenGhstManualFolder").IsEnabled,
             "GHST card shows its offline folder and DLL name");
-        Click("NavHome");game.Text="";Check(!precompile.IsEnabled&&placeholder.Visibility==Visibility.Visible,"Missing game guard");
+        Click("NavHome");game.Text="";Check(precompile.IsEnabled&&placeholder.Visibility==Visibility.Visible,"Precompile can explain a missing game directory");
+        CheckActionNotice("Precompile","Victory Control Center","请先选择有效的游戏目录。");
         CheckLaunchNotice("尚未选择游戏目录");
         game.Text=Path.Combine(root,"missing-game");CheckLaunchNotice("当前游戏目录不存在或无法访问");
         game.Text=root;CheckLaunchNotice("找不到 "+Program.GameName);
@@ -90,6 +119,7 @@ sealed partial class LauncherWindow {
         File.Move(layer,parked);
         try{
             CheckLaunchNotice("未找到 darner.exe");
+            CheckActionNotice("Precompile","Victory Control Center","未找到 darner.exe");
             File.WriteAllText(layer,"invalid layer fixture");CheckLaunchNotice("不是有效的 Windows x64 EXE");
             File.Copy(System.Reflection.Assembly.GetExecutingAssembly().Location,layer,true);
             RefreshBinary();
@@ -106,10 +136,34 @@ sealed partial class LauncherWindow {
         capabilities=new VictoryCapabilities();
         RefreshBinary();
         var beforeSwitch=CapturePreferences();
+        Click("NavVersion");
+        foreach(string button in new[]{"GitHub","HistoryReleases"}){
+            testProjectUrl=null;
+            Click(button);
+            Check(testProjectUrl=="https://git.gtahub.st/TrustNo1/Darner/releases/",button+" opens the official Darner releases list");
+        }
         Select(layerChoice,"larp");
         Check(UsesLarp&&Find<FrameworkElement>("LarpGraphics").Visibility==Visibility.Visible&&
             Find<FrameworkElement>("DarnerGraphics").Visibility==Visibility.Collapsed,"Larp has a separate graphics panel");
-        Check(!precompile.IsEnabled&&!Find<Button>("RollbackVersion").IsEnabled,"Darner-only actions are unavailable under Larp");
+        Click("NavMods");
+        Check(Convert.ToString(Find<Button>("InstallGhst").Content)=="安装到 Larp"&&
+            Find<TextBlock>("GhstLoadPath").Text.Contains(Path.Combine(LarpLayer.Root,"mods"))&&
+            !Find<Button>("InstallGhst").IsEnabled&&!money.IsEnabled,
+            "The GHST card shows the Larp destination with no verified source");
+        Click("NavHome");
+        Check(precompile.IsEnabled&&!Find<Button>("RollbackVersion").IsEnabled,"Larp precompile is clickable for an explanation");
+        CheckActionNotice("Precompile","Victory Control Center","Larp 暂不支持全量预编译，请直接进入游戏。");
+        string larpReleases="https://github.com/larpcity/larp/releases";
+        Click("UpdateLatest");
+        Check(testProjectUrl==larpReleases,"Get Larp opens the official releases list");
+        Click("NavVersion");
+        foreach(string button in new[]{"GitHub","HistoryReleases"}){
+            testProjectUrl=null;
+            Click(button);
+            Check(testProjectUrl==larpReleases,button+" opens the official Larp releases list");
+        }
+        Click("NavHome");
+        results.Add("PASS LARP LINKS: Get Larp and both version page buttons open the official releases list.");
         CheckLaunchNotice("Larp Windows NVIDIA 完整包");
         try{
             string bin=Path.Combine(LarpLayer.Root,"bin");
@@ -134,7 +188,7 @@ sealed partial class LauncherWindow {
         RefreshLarpOptions();
         Select(larpResolution,LarpGraphicsOptions.SuperUltrawide);
         Check(larpSuperUltrawide.IsEnabled&&CaptureLarpGraphics().Resolution==LarpGraphicsOptions.SuperUltrawide,
-            "Larp v1.1.8 exposes 32:9");
+            "The current verified Larp release exposes 32:9");
         larpVersion=LarpLayer.PreviousRelease;
         RefreshLarpOptions();
         Check(!larpSuperUltrawide.IsEnabled&&Find<TextBlock>("LarpGraphicsNotice").Visibility==Visibility.Visible,
@@ -151,12 +205,38 @@ sealed partial class LauncherWindow {
         Check(larpSharpening.IsVisible&&larpSharpening.IsEnabled&&larpExposure.IsVisible&&larpReflex.IsVisible,"Larp advanced graphics expand");
         advancedPanel.IsExpanded=false;
         Click("NavCache");
-        Check(Find<TextBlock>("CachePageDetail").Text.Contains("暂不支持全量预编译")&&precompile.Visibility==Visibility.Collapsed,
+        Check(Find<TextBlock>("CachePageDetail").Text.Contains("暂不支持全量预编译")&&precompile.Visibility==Visibility.Visible,
             "Larp cache page explains incremental compilation");
+        larpVersion=LarpLayer.ScopedCacheRelease;
+        larpProblem="";
+        RefreshLayerUi();RefreshState();
+        Check(Find<TextBlock>("CachePageDetail").Text.Contains("10–30 分钟")&&LarpVerificationStatus().Contains(LarpLayer.ScopedCacheNotice)&&
+            precompile.IsEnabled&&precompile.ToolTip.Equals(TestPrecompileNotice)&&!runtime.OwnActive,
+            "Larp RC keeps precompile clickable and explains that it runs in-game");
+        larpVersion=LarpLayer.ScopedCacheStableRelease;
+        RefreshLayerUi();RefreshState();
+        Check(versionLabel.Text=="Larp "+LarpLayer.ScopedCacheStableRelease&&
+            Find<TextBlock>("CachePageDetail").Text.Contains("1.3.0-rc.1 升级可直接沿用缓存"),
+            "Larp 1.3.0 is shown as stable and explains RC cache reuse");
+        larpVersion=LarpLayer.Stable131Release;
+        RefreshLayerUi();RefreshState();
+        Check(versionLabel.Text=="Larp "+LarpLayer.Stable131Release&&
+            Find<TextBlock>("CachePageDetail").Text.Contains("v1.3.1-rc.4 升级可沿用")&&
+            precompile.IsEnabled&&Convert.ToString(precompile.ToolTip).Contains("暂不支持全量预编译"),
+            "Larp 1.3.1 is shown as stable, explains RC cache reuse, and retains its precompile notice");
         Check(CapturePreferences().GameDirectory==beforeSwitch.GameDirectory&&
             CapturePreferences().Dlss==beforeSwitch.Dlss,"Layer selection preserves the shared path and Darner graphics");
         Select(layerChoice,"darner");
         Check(!UsesLarp&&Find<FrameworkElement>("DarnerGraphics").Visibility==Visibility.Visible,"Switch back to Darner");
+        if(binary.Tag==DarnerOptions.SettingsV3Release){
+            Check(binary.HasDarnerOptions&&binary.UsesDarnerSettingsV3&&
+                Find<TextBlock>("LayerUpdateHelp").Text.Contains("before-v3")&&Find<TextBlock>("CachePageDetail").Text.Contains("重新编译"),
+                "Verified Darner v3 retains graphics options and shows the first start notice");
+        }
+        Click("NavMods");
+        Check(Convert.ToString(Find<Button>("InstallGhst").Content)=="安装到 Darner"&&
+            Find<TextBlock>("GhstLoadPath").Text.Contains(Path.GetDirectoryName(GhstMod.InstalledDll(fixture))),
+            "Switching back restores the Darner GHST destination");
         Check(CapturePreferences().LarpGraphics.Resolution=="2560x1440","Switching back keeps Larp graphics");
         var advanced=CapturePreferences().LarpGraphics;
         Check(advanced.Sharpening=="0.3"&&advanced.Exposure=="-0.25"&&advanced.Reflex=="boost",
@@ -175,7 +255,7 @@ sealed partial class LauncherWindow {
             foreach(var other in bounds)Check(!box.IntersectsWith(other),"Header actions do not overlap");
             bounds.Add(box);
         }
-        Check(bounds.Count==5&&Find<Button>("MagnetShare").IsEnabled,"Magnet entry is visible and enabled");
+        Check(bounds.Count==5&&Find<Button>("MagnetShare").IsEnabled,"Share entry is visible and enabled");
         Snapshot(view,"page-Home-min-width.png");
         window.Width=savedWidth;window.UpdateLayout();
         results.Add("PASS HOME: navigation, shortcuts, launch notices for paths and compatibility layer, links, minimum width.");
@@ -310,6 +390,19 @@ sealed partial class LauncherWindow {
         Click("NavVersion");
         var c=VictoryCapabilities.Detect(binary);Check(c.Known&&c.PlayProblem(new LauncherPreferences())==""&&c.CommandProblem("preload",true)=="","Real CLI help");
         capabilities=c;RefreshCapabilityUi();RefreshState();
+        if(binary.UsesDarnerRun){
+            string title=Path.Combine(fixture,Program.GameName);
+            string command=c.PreloadArguments(title,fixture,"zh-CN");
+            Check(c.UsesRun&&command=="preload "+Program.Quote(title)+" --all --lang zh-CN"&&
+                c.GameArguments(title,new LauncherPreferences(),binary).Contains(" --execute --console series-s"),
+                "New Darner uses run and sends preload the game executable");
+            Check(FindChoice(fps,"144").IsEnabled&&FindChoice(fps,"240").IsEnabled&&
+                Find<TextBlock>("CachePageDetail").Text.Contains("cache-next"),"New Darner frame rates and cache notice");
+            Click("NavCache");
+            CheckActionNotice("Precompile","预编译着色器","将调用上游全量着色器预编译");
+            Check(!runtime.OwnActive,"Canceling .05 precompile leaves the runtime idle");
+            Click("NavVersion");
+        }
         Check(Find<TextBlock>("CapabilityStatus").Text.Contains("已读取")&&Find<Button>("SelectRelease").IsEnabled&&!Find<Button>("CancelUpdate").IsEnabled,"Version action state");
         Check(Find<Button>("UpdateVcc").IsEnabled&&Find<TextBlock>("VccVersion").Text.Contains(VccUpdater.CurrentVersion)&&Find<TextBox>("VccRepo").Text==VccUpdater.ProjectRepo,"VCC update entry and preset repository");
         Click("ViewProject");Check(testProjectUrl==VccUpdater.ProjectUrl(false),"Project home link");Click("VccReleases");Check(testProjectUrl==VccUpdater.ProjectUrl(true),"VCC release link");
@@ -443,7 +536,7 @@ sealed partial class LauncherWindow {
                         TestPages(results);
                         Navigate(0);window.UpdateLayout();
                         if(!ModernDialog.Test(window,Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"dialog-preview.png")))throw new Exception("Dialog cancel default");
-                        Check(ModernDialog.TestMagnet(window,MagnetShareUri),"Magnet dialog can copy or open the same link and stays open on failure");
+                        Check(ModernDialog.TestShare(window,XunleiShareUrl,MagnetShareUri),"Share dialog defaults to Xunlei and expands magnet actions on demand");
                         var element=(FrameworkElement)window.Content;
                         Snapshot(element,"launcher-preview.png");
                         File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"ui-test.txt"),String.Join("\n",results.ToArray())+"\nPASS: graphics parameter constraints, AMD/experimental presets, dialog cancellation, all page renders. Window "+element.ActualWidth+"x"+element.ActualHeight,Program.UTF8);

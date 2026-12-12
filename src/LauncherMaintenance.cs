@@ -43,7 +43,7 @@ sealed partial class LauncherWindow {
                         var networkError=e.Error as WebException;
                         var response=networkError==null?null:networkError.Response as HttpWebResponse;
                         bool notFound=response!=null&&response.StatusCode==HttpStatusCode.NotFound;
-                        string next=ModernDialog.RetryReleaseSource(window,e.Error.Message,source,notFound);
+                        string next=ModernDialog.RetryReleaseSource(window,e.Error.Message,source,notFound,()=>OpenProjectPage(VictoryUpdater.Releases));
                         if(next!=null)CheckReleases(history,next);
                         return;
                     }
@@ -114,7 +114,8 @@ sealed partial class LauncherWindow {
                 Error("Darner "+release.Tag+" 已安装，旧数据迁移未完成。\n"+migrationError+"\n解决问题后可点击「更新兼容层」重试迁移。");
                 return;
             }
-            ModernDialog.Show(window,"已安装 Darner "+release.Tag+"\n本地文件：darner.exe\n已校验 SHA-256。原有可执行文件有效时会留存一份备份。","兼容层更新");
+            ModernDialog.Show(window,"已安装 Darner "+release.Tag+"\n本地文件：darner.exe\n已校验 SHA-256。原有可执行文件有效时会留存一份备份。"+
+                (VictoryUpdater.EqualHash(release.Hash,DarnerOptions.SettingsV3Hash)?"\n\n"+DarnerOptions.SettingsV3Notice:""),"兼容层更新");
         };
         SetUpdateState(w,"正在下载 "+release.Tag+"；取消会在原子替换之前尽力生效。");w.RunWorkerAsync();
     }

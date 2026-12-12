@@ -19,7 +19,7 @@ static class SharedSaves {
         uint title=LarpLayer.TitleId(cwd);
         if(title==0)throw new InvalidDataException("MicrosoftGame.config 未提供有效 TitleId，无法确认要共享的存档。");
         string id=title.ToString("X8",CultureInfo.InvariantCulture);
-        string source=Path.Combine(DarnerData(darner,cwd,id),id);
+        string source=Path.Combine(binary.UsesDarnerRun?DarnerOptions.RunFolder(cwd,false):DarnerData(darner,cwd,id),id);
         string local=Path.Combine(LarpLayer.Data,id);
         if(running())throw new InvalidOperationException("检测到游戏已启动，请退出后重新切换。");
         Connect(local,source);
@@ -28,6 +28,7 @@ static class SharedSaves {
 
     static string DarnerData(string exe,string cwd,string id){
         string realHome=Program.ConfiguredDarnerHome(cwd);
+        VictoryCapabilities.RequireCommand(exe,"config");
         var start=VictoryCapabilities.Probe(exe,"config",cwd);
         string isolated=VictoryCapabilities.IsolateDarnerHome(start);
         start.EnvironmentVariables["LOCALAPPDATA"]=isolated;

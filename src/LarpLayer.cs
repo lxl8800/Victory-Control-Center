@@ -45,8 +45,8 @@ sealed class LarpGraphicsOptions {
     }
 
     internal string LaunchProblem(string configuredUpscaler,string version){
-        if(Resolution==SuperUltrawide&&version!=LarpLayer.Release)
-            return "5120 × 1440 需要已验证的 Larp "+LarpLayer.Release+" Windows NVIDIA。请更换分辨率或更新 Larp。";
+        if(Resolution==SuperUltrawide&&!LarpLayer.SupportsSuperUltrawide(version))
+            return "5120 × 1440 需要 VCC 已适配并校验通过的 Larp Windows NVIDIA 版本（从 v1.1.8 起）。请更换分辨率或更新 Larp。";
         string upscaler=EffectiveUpscaler(configuredUpscaler);
         if(FrameGenerationEnabled&&upscaler!="dlss"&&upscaler!="fsr")
             return "Larp 插帧需要 DLSS 或 FSR 超分，请先选择对应的超分技术。";
@@ -78,12 +78,36 @@ sealed class LarpGraphicsOptions {
 }
 
 static class LarpLayer {
-    internal const string Release="v1.1.8";
+    internal const string Release="v1.2.3";
+    internal const string Stable131Release="v1.3.1";
+    internal const string Rc4Release="v1.3.1-rc.4";
+    internal const string ShaderRefreshRelease="v1.3.1-rc.3";
+    internal const string ScopedCacheStableRelease="v1.3.0";
+    internal const string ScopedCacheRelease="v1.3.0-rc.1";
+    internal const string PriorCandidateRelease="v1.2.6-rc.1";
+    internal const string ScopedCacheNotice="从 1.2.x 升级需要重新翻译着色器并重编部分管线，玩家反馈约 10–30 分钟。保留 cache，仍有效的管线会复用。从 1.3.0-rc.1 升级可直接沿用缓存。";
+    internal const string ShadowFixRelease="v1.2.2";
+    internal const string UltrawideRelease="v1.1.8";
     internal const string PreviousRelease="v1.1.6";
-    internal const string Releases="https://github.com/gamingwithhomie/larp/releases";
+    internal const string Releases="https://github.com/larpcity/larp/releases";
     internal const string ManualNotice="SHA-256 与 VCC 支持的官方版本不匹配。";
-    const string NvidiaHash="ab25a9757fc4477a574c9b1d29a83066d6d51cc885a3d79d8de054e2ea41ea40";
-    const long NvidiaSize=16324096;
+    const string NvidiaHash="7f8b3a5d0e84d1d990cdd184ba95ffa207a73ffe53c0cfc7f81663567c301607";
+    const long NvidiaSize=17439232;
+    const string Stable131Hash="8e0461e4868939d031b71e47aa9490d1a5b1c22535f41941280db9664ea2da96";
+    const long Stable131Size=18823680;
+    const string Rc4Hash="a8adbce46244e714f715e2bed0d6b56a47f12ab8dc01ac31a0ab1e869ea79782";
+    const long Rc4Size=18814464;
+    const string ShaderRefreshHash="cb992ae9a72b8b2f34d681796bf3fdd59bf88f9ea70cad04a57653709dac1081";
+    const long ShaderRefreshSize=18395136;
+    const string ScopedCacheStableHash="486050ec3b81a4688138f298db549116249ffe67e558eeb55b51638903c4115c";
+    const long ScopedCacheStableSize=17990144;
+    const string ScopedCacheHash="b9477016955d8211be0d456ec5c6e3a250a25811f20d5cd9dcd62f729584938f";
+    const long ScopedCacheSize=17928704;
+    const string PriorCandidateHash="62d78fe11dd3ae0d8da685df95b7f5a0fdc28ba5f061db7185bb47f948fa77ac";
+    const long PriorCandidateSize=17886208;
+    const string ShadowFixNvidiaHash="992b746e02ed29ac90e1a77a85eea6949b4ff198c163a694ed7e329a00ac6278";
+    const string UltrawideNvidiaHash="ab25a9757fc4477a574c9b1d29a83066d6d51cc885a3d79d8de054e2ea41ea40";
+    const long UltrawideNvidiaSize=16324096;
     const string PreviousNvidiaHash="ac64bea2f372cd341448e34cf246c9b3773b736fe71b84edc25bdbb9a5673d12";
     const long PreviousNvidiaSize=16175616;
     internal static string Root {get{return Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Larp");}}
@@ -100,8 +124,27 @@ static class LarpLayer {
         return HasDlssModels(shared)?shared:Path.Combine(root,"bin","dlss");
     }
 
+    internal static bool IsCandidate(string version){return version==Rc4Release||version==ShaderRefreshRelease||version==ScopedCacheRelease||version==PriorCandidateRelease;}
+    internal static string CacheNotice(string version){
+        if(version==Stable131Release)return "从 v1.3.1-rc.4 升级可沿用着色器及管线缓存。从 v1.3.0 或更早版本升级，首次启动会重新翻译全部着色器并构建管线。请保留原缓存目录。";
+        if(version==Rc4Release)return "从 v1.3.1-rc.3 升级，首次启动会重新翻译约 458 项着色器及对应管线。从 v1.3.0 或更早版本升级会重新翻译全部着色器。保留原缓存目录。";
+        if(version==ShaderRefreshRelease)return "从 v1.3.0 或更早版本升级，首次启动会重新翻译着色器并重编约 711 项管线。保留原缓存目录。";
+        return version==ScopedCacheStableRelease||version==ScopedCacheRelease?ScopedCacheNotice:"";
+    }
+    internal static bool SupportsSuperUltrawide(string version){return version==UltrawideRelease||version==ShadowFixRelease||version==Release||
+        version==ScopedCacheStableRelease||version==Stable131Release||IsCandidate(version);}
+
     static string VerifiedVersion(long size,string hash){
+        if(size==Stable131Size&&VictoryUpdater.EqualHash(hash,Stable131Hash))return Stable131Release;
+        if(size==Rc4Size&&VictoryUpdater.EqualHash(hash,Rc4Hash))return Rc4Release;
+        if(size==ShaderRefreshSize&&VictoryUpdater.EqualHash(hash,ShaderRefreshHash))return ShaderRefreshRelease;
+        if(size==ScopedCacheStableSize&&VictoryUpdater.EqualHash(hash,ScopedCacheStableHash))return ScopedCacheStableRelease;
+        if(size==ScopedCacheSize&&VictoryUpdater.EqualHash(hash,ScopedCacheHash))return ScopedCacheRelease;
+        if(size==PriorCandidateSize&&VictoryUpdater.EqualHash(hash,PriorCandidateHash))return PriorCandidateRelease;
         if(size==NvidiaSize&&VictoryUpdater.EqualHash(hash,NvidiaHash))return Release;
+        // Upstream publishes the v1.2.2 EXE digest and the ZIP lengths.
+        if(VictoryUpdater.EqualHash(hash,ShadowFixNvidiaHash))return ShadowFixRelease;
+        if(size==UltrawideNvidiaSize&&VictoryUpdater.EqualHash(hash,UltrawideNvidiaHash))return UltrawideRelease;
         if(size==PreviousNvidiaSize&&VictoryUpdater.EqualHash(hash,PreviousNvidiaHash))return PreviousRelease;
         return "";
     }
@@ -279,8 +322,29 @@ static class LarpLayer {
             if(resolved.Resolution!="1920x1080"||resolved.Upscaler!="dlss"||resolved.Scale!="0.6666666666666666"||
                 resolved.FrameMode!="off"||resolved.TextureDetail!="1 level down"||resolved.Sharpening!="0.3"||
                 resolved.Exposure!="+0.75"||resolved.Reflex!="off")return false;
-            if(VerifiedVersion(NvidiaSize,NvidiaHash)!=Release||VerifiedVersion(PreviousNvidiaSize,PreviousNvidiaHash)!=PreviousRelease||
-                VerifiedVersion(NvidiaSize,PreviousNvidiaHash)!=""||VerifiedVersion(NvidiaSize-1,NvidiaHash)!="")return false;
+            if(VerifiedVersion(Stable131Size,Stable131Hash)!=Stable131Release||
+                VerifiedVersion(Stable131Size-1,Stable131Hash)!=""||VerifiedVersion(Stable131Size,Rc4Hash)!=""||
+                IsCandidate(Stable131Release)||!SupportsSuperUltrawide(Stable131Release))return false;
+            if(VerifiedVersion(Rc4Size,Rc4Hash)!=Rc4Release||VerifiedVersion(Rc4Size-1,Rc4Hash)!=""||
+                VerifiedVersion(Rc4Size,ShaderRefreshHash)!=""||!IsCandidate(Rc4Release)||
+                !SupportsSuperUltrawide(Rc4Release)||!CacheNotice(Rc4Release).Contains("458"))return false;
+            if(VerifiedVersion(ShaderRefreshSize,ShaderRefreshHash)!=ShaderRefreshRelease||
+                VerifiedVersion(ShaderRefreshSize-1,ShaderRefreshHash)!=""||VerifiedVersion(ShaderRefreshSize,ScopedCacheStableHash)!=""||
+                !IsCandidate(ShaderRefreshRelease)||!SupportsSuperUltrawide(ShaderRefreshRelease)||
+                !CacheNotice(ShaderRefreshRelease).Contains("711"))return false;
+            if(VerifiedVersion(ScopedCacheStableSize,ScopedCacheStableHash)!=ScopedCacheStableRelease||
+                VerifiedVersion(ScopedCacheStableSize-1,ScopedCacheStableHash)!=""||IsCandidate(ScopedCacheStableRelease)||
+                VerifiedVersion(ScopedCacheSize,ScopedCacheHash)!=ScopedCacheRelease||
+                VerifiedVersion(PriorCandidateSize,PriorCandidateHash)!=PriorCandidateRelease||
+                VerifiedVersion(ScopedCacheSize-1,ScopedCacheHash)!=""||VerifiedVersion(ScopedCacheSize,NvidiaHash)!=""||
+                VerifiedVersion(NvidiaSize,NvidiaHash)!=Release||VerifiedVersion(NvidiaSize-1,NvidiaHash)!=""||
+                VerifiedVersion(UltrawideNvidiaSize,ShadowFixNvidiaHash)!=ShadowFixRelease||
+                VerifiedVersion(UltrawideNvidiaSize,UltrawideNvidiaHash)!=UltrawideRelease||
+                VerifiedVersion(PreviousNvidiaSize,PreviousNvidiaHash)!=PreviousRelease||
+                VerifiedVersion(UltrawideNvidiaSize,PreviousNvidiaHash)!=""||
+                VerifiedVersion(UltrawideNvidiaSize-1,UltrawideNvidiaHash)!="")return false;
+            if(!SupportsSuperUltrawide(Release)||!SupportsSuperUltrawide(ShadowFixRelease)||!SupportsSuperUltrawide(UltrawideRelease)||
+                SupportsSuperUltrawide(PreviousRelease)||SupportsSuperUltrawide(""))return false;
             File.WriteAllText(Path.Combine(temp,"options.ini"),"; comment\nframe_rate = 40\nstream_budget = 2500 # MB");
             if(FrameRateFromOptions(temp)!="40")return false;
             var defaults=new LarpGraphicsOptions();
@@ -321,6 +385,9 @@ static class LarpLayer {
                 start.EnvironmentVariables["LARP_REFLEX"]!="boost")return false;
             graphics.Resolution=LarpGraphicsOptions.SuperUltrawide;
             if(StartInfo(game,"series-x",temp,graphics,Release).EnvironmentVariables["LARP_RESOLUTION"]!=graphics.Resolution)return false;
+            if(StartInfo(game,"series-x",temp,graphics,ScopedCacheRelease).EnvironmentVariables["LARP_RESOLUTION"]!=graphics.Resolution)return false;
+            if(StartInfo(game,"series-x",temp,graphics,ScopedCacheStableRelease).EnvironmentVariables["LARP_RESOLUTION"]!=graphics.Resolution)return false;
+            if(StartInfo(game,"series-x",temp,graphics,UltrawideRelease).EnvironmentVariables["LARP_RESOLUTION"]!=graphics.Resolution)return false;
             try{StartInfo(game,"series-x",temp,graphics,PreviousRelease);return false;}catch(InvalidDataException){}
             try{StartInfo(game,"series-x",temp,graphics,"");return false;}catch(InvalidDataException){}
             graphics.Resolution="2560x1440";graphics.Exposure="+2.5";

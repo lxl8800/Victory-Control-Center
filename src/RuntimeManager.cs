@@ -207,7 +207,7 @@ sealed class RuntimeManager {
     internal void OpenLogs(bool game){string path=game?GameLogs:LogDirectory;Directory.CreateDirectory(path);Process.Start("explorer.exe",Program.Quote(path));}
     internal void OpenLogFile(){string p=CurrentLog;if(!String.IsNullOrEmpty(p)&&File.Exists(p))Process.Start("notepad.exe",Program.Quote(p));}
     internal void StopTimer(){timer.Stop();}
-    internal void Start(VictoryBinary expected,string task,string args,string cwd,bool redirect,Action launchWhenDone,Action<int,bool,CompileProgress> onCompleted=null){
+    internal void Start(VictoryBinary expected,string task,string args,string cwd,bool redirect,Action launchWhenDone,Action<int,bool,CompileProgress> onCompleted=null,LauncherPreferences runSettings=null,HardwareProfile hardware=null){
         string executable=Program.Exe;
         var current=VictoryUpdater.Inspect(executable);
         if(!current.CanRun||!current.Matches(expected))
@@ -217,7 +217,15 @@ sealed class RuntimeManager {
             var cache=CacheLocation.Resolve(cwd,current,true);
             if(!cache.Known)throw new InvalidOperationException("无法确认指定的缓存目录："+cache.Error);
         }
-        StartCore(executable,task,args,cwd,redirect,redirect&&args.StartsWith("play ",StringComparison.Ordinal),launchWhenDone,onCompleted,current.Darner);
+        ProcessStartInfo start=null;
+        if(current.UsesDarnerRun){
+            start=VictoryCapabilities.Probe(executable,args,cwd);
+            Program.ConfigureLayer(start,true);
+            if(CacheLocation.OverrideDirectory!="")start.EnvironmentVariables.Remove("DARNER_CACHE_DIR_PICKED");
+            if(runSettings!=null)DarnerOptions.ConfigureRun(start,runSettings,hardware);
+        }
+        bool gameConsole=redirect&&(args.StartsWith("play ",StringComparison.Ordinal)||args.StartsWith("run ",StringComparison.Ordinal));
+        StartCore(executable,task,args,cwd,redirect,gameConsole,launchWhenDone,onCompleted,current.Darner,start);
     }
     internal void StartLarp(string gameFile,string console,LarpGraphicsOptions graphics,string expectedHash){
         string version=LarpLayer.ConfirmLaunchIdentity(expectedHash);

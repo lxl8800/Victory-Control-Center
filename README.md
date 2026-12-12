@@ -2,7 +2,7 @@
 
 **Victory 可视化控制中心** · Windows 原生轻量图形界面
 
-VCC 是面向社区 [Darner（原 VIctory-NVIDIA）](https://git.gtahub.st/TrustNo1/Darner/releases) 和 [Larp](https://github.com/gamingwithhomie/larp) 的独立可视化设置与运行管理工具，使用 C# / WPF。
+VCC 是面向社区 [Darner（原 VIctory-NVIDIA）](https://git.gtahub.st/TrustNo1/Darner/releases/) 和 [Larp](https://github.com/larpcity/larp) 的独立可视化设置与运行管理工具，使用 C# / WPF。
 
 **[视频演示（哔哩哔哩）](https://www.bilibili.com/video/BV1s61XzRENf)** · **[项目主页](https://github.com/lxl8800/Victory-Control-Center)** · **[下载与版本更新](https://github.com/lxl8800/Victory-Control-Center/releases/latest)**
 
@@ -18,7 +18,8 @@ VCC 是面向社区 [Darner（原 VIctory-NVIDIA）](https://git.gtahub.st/Trust
 - 查询当前可信兼容层的帮助信息，检查可用参数和命令；不支持的组合不会直接启动。
 - 游戏路径及画质独立保存；配置校验、损坏保护、备份、导入和导出。
 - 支持本地 DLSS / FidelityFX 组件检测与上游按需下载。
-- 「模组」可安装 GHST Trainer 简体中文版，或一键替换已校验的英文版。使用网盘时，将解压后的 `ghst-trainer-zh.dll` 放入启动器同目录的 `mode\GHST-ZH`，刷新状态后即可校验并离线安装。VCC 支持新发布版后，可直接在卡片上更新，保留一份回退 DLL。
+- 「AI 教程」提供 AI 会员代充入口与自行开卡付费教程。
+- 「模组」可将 GHST Trainer 简体中文版安装到首页所选的 Darner 或 Larp。选择 Larp 后，点击「安装到 Larp」会自动放入 `Larp\mods`。网盘文件可放入 `mode\GHST-ZH` 后刷新卡片，本地 `v0.5.2-zh.1` 构建可离线安装，VCC 会把官方载具和武器预览图一并放入对应兼容层的模组目录。卡片提供取消安装和故事模式金钱开关。
 - 着色器预编译、缓存统计、更改 Darner 缓存目录、任务管理、环境诊断及历史性能报告。
 - 游戏内置任务控制台；启动器任务日志和 GPU 采样各保留最新 10 份。
 - 关闭窗口隐藏到系统托盘；双击托盘恢复，右键退出时确认结束正在运行的相关游戏及兼容层任务。
@@ -28,15 +29,17 @@ VCC 是面向社区 [Darner（原 VIctory-NVIDIA）](https://git.gtahub.st/Trust
 ## 使用
 
 1. 从 [GitHub Releases](https://github.com/lxl8800/Victory-Control-Center/releases) 下载 `GTA6Launcher.exe`；想同时取得使用说明可下载 Windows x64 ZIP。两个附件里的启动器相同。
-2. 双击 `GTA6Launcher.exe`，点击“更新兼容层”查看 Darner 正式版。如果上游未上传 EXE，点击“打开官方发布页”，按上游说明获取 `darner.exe`，核对 SHA-256 后放在 VCC 同目录。若从 VCC 安装官方附件，旧可执行文件会移入回退目录。查询失败时，可以粘贴新的仓库或发布页地址并重新查询，成功后保存地址。
+2. 双击 `GTA6Launcher.exe`，点击“更新兼容层”查看 Darner 正式版。如果上游未上传 EXE，点击「打开官方发布页」，按上游说明获取 `darner.exe`，核对 SHA-256 后放在 VCC 同目录。若从 VCC 安装官方附件，旧可执行文件会移入回退目录。查询失败时，可以粘贴新的仓库或发布页地址并重新查询，成功后保存地址。查询失败时也可以直接打开 [Darner 发布页](https://git.gtahub.st/TrustNo1/Darner/releases/)。
 3. 选择自行合法取得的完整游戏目录，使用本机推荐画质；按需下载图形组件和预编译。
 4. 点击「启动游戏」。条件不满足时会说明原因，例如目录错误、缺少兼容层或已有任务在运行。详细操作见 [使用说明.txt](使用说明.txt)。
 
+顶部「大葱哥分享」默认显示迅雷网盘分享链接，点击「更多」可展开磁力链接。
+
 **更新 VCC**只需从 GitHub Releases 取得新版本的 `GTA6Launcher.exe`。退出游戏、预编译和托盘里的 VCC 后，在原目录替换同名 EXE。现有兼容层、配置、缓存和存档继续沿用，存档共享功能也随新版 EXE 生效。GitHub 源码更新后，需要构建并发布新的 EXE 才能通过 Releases 下载。
 
-在首页「兼容层」选择 Larp。首次安装请将 Windows NVIDIA 的 FULL 包解压到 VCC 同目录，确认 `GTA6Launcher.exe` 旁边有 `Larp\bin\larp.exe`。VCC 可校验并启动 Windows NVIDIA 的 v1.1.6 和 v1.1.8。已有完整安装时，可在退出游戏后将 UPDATE 解压覆盖到原目录，保留 `cache`、`data` 和原配置。从 v1.1.6 升级时，Windows 首次启动会重编管线，已翻译的着色器可以复用。 [v1.1.8 下载](https://github.com/gamingwithhomie/larp/releases/tag/v1.1.8) · [管线缓存变更](https://github.com/gamingwithhomie/larp/releases/tag/v1.1.7)
+在首页「兼容层」选择 Larp，点击「获取 Larp」打开官方发布列表。VCC 可校验 Windows NVIDIA 的 v1.1.6、v1.1.8、v1.2.2、v1.2.3、v1.2.6-rc.1、v1.3.0-rc.1、v1.3.0 正式版、v1.3.1-rc.3 / rc.4 测试版及 v1.3.1 正式版。首次安装请用 FULL 包，确认 `GTA6Launcher.exe` 旁边有 `Larp\bin\larp.exe`。从 1.2.x 升到 v1.3.0 首次预热约 10–30 分钟，从 v1.3.0-rc.1 升级可复用缓存。升级到 v1.3.1 时，从 rc.4 可沿用着色器及管线缓存，从 v1.3.0 或更早版本首次启动需重新翻译全部着色器并构建管线。保留 `data` 和 `cache`，按发布说明升级。[Larp v1.3.1 发布说明](https://github.com/larpcity/larp/releases/tag/v1.3.1)
 
-「画质设置」可配置主机模式、分辨率、超分、插帧、纹理和帧率上限。「高级画质」可调超分锐化、曝光补偿及 NVIDIA Reflex。选项会显示 F10 配置中的实际值或默认值，手动选中的档位在下次启动生效。已通过校验的 v1.1.8 可选 5120 × 1440（32:9），原生超宽适用于游戏 1.0.2.1。
+「画质设置」可配置主机模式、分辨率、超分、插帧、纹理和帧率上限。「高级画质」可调超分锐化、曝光补偿及 NVIDIA Reflex。选项会显示 F10 配置中的实际值或默认值，手动选中的档位在下次启动生效。除 v1.1.6 外，上述已适配版本可选 5120 × 1440（32:9），原生超宽适用于游戏 1.0.2.1。
 
 手动放入的 Windows x64 Larp 如果哈希与内置发布记录不同，VCC 会显示当前文件哈希，确认来源后可离线继续启动。确认在本次打开 VCC 期间有效，换成不同哈希的文件时需重新确认。
 
@@ -48,6 +51,10 @@ Larp 使用 VCC 首页的游戏路径。在 `Larp\cache` 和 `Larp\data` 保存�
 VCC 启动 Larp 时优先读取同目录 `nvidia-sdk\Streamline\bin\x64` 中的 `nvngx_dlss.dll` 和 `nvngx_dlssg.dll`。两个模型都在时可共用该目录，缺少任意一个则读取 `Larp\bin\dlss`。在「环境诊断」可查看所选路径。
 
 手动替换兼容层时先退出游戏和编译任务。VCC 使用独立配置并在更新后重新检测参数。Darner 自身处理着色器缓存迁移、存档保护和渲染修复。VCC 的手动缓存迁移保留原文件。支持的 AMD 显卡可在「图形 / 插帧技术」选择「自动」尝试 FSR 4，运行时由 Darner 回退到 FSR 3.1。
+
+Darner v2026.12.10.05 与 v2026.12.11.02 使用新版启动命令、独立的着色器缓存，以及按游戏保存的设置。VCC 会检查当前兼容层公开的命令与选项，缺少的可选启动参数会提示并跳过。VCC 检测到该版本支持 preload --all 后，可以对已记录的管线单独预编译。[Darner v2026.12.10.05](https://git.gtahub.st/TrustNo1/Darner/releases/tag/v2026.12.10.05)
+
+Darner v2026.12.08.01 首次启动会更新 F1 配置并备份旧文件 `darner-settings.txt.before-v3`。VCC 的设置继续保存，部分 F1 专用画质项从第二次启动同步。该版需要重新编译着色器。已安装并校验 GHST、且同目录没有其他可加载模组时，VCC 会在启动命令中启用 `DARNER_MODS=1`。[Darner 发布说明](https://git.gtahub.st/TrustNo1/Darner/releases/tag/v2026.12.08.01)
 
 ## 源码构建
 

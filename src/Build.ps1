@@ -28,7 +28,7 @@ try {
     [IO.File]::WriteAllText($buildInfo,('static class VccBuild { internal const string Repository="'+$Repository+'"; }'),(New-Object Text.UTF8Encoding($false)))
     $src=@(Get-ChildItem -LiteralPath $root -Filter '*.cs' -File | ForEach-Object {$_.FullName})
     $defines=@();if($TestBuild){$defines+=@("/define:VCC_PAGE_TESTS")}
-    & (Join-Path $framework 'csc.exe') /nologo /target:winexe /platform:x64 /optimize+ /debug- /codepage:65001 /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Xaml.dll /reference:System.Web.Extensions.dll /reference:System.Management.dll "/reference:$wpf\WindowsBase.dll" "/reference:$wpf\PresentationCore.dll" "/reference:$wpf\PresentationFramework.dll" "/resource:$gzip,Launcher.xaml.gz" "/resource:$root\ScrollBar.xaml,ScrollBar.xaml" "/resource:$root\MiamiBanner.jpg,MiamiBanner.jpg" "/win32icon:$icon" "/out:$OutputPath" @defines @src $buildInfo
+    & (Join-Path $framework 'csc.exe') /nologo /target:winexe /platform:x64 /optimize+ /debug- /codepage:65001 /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Xaml.dll /reference:System.Web.Extensions.dll /reference:System.Management.dll /reference:System.IO.Compression.dll /reference:System.IO.Compression.FileSystem.dll "/reference:$wpf\WindowsBase.dll" "/reference:$wpf\PresentationCore.dll" "/reference:$wpf\PresentationFramework.dll" "/resource:$gzip,Launcher.xaml.gz" "/resource:$root\ScrollBar.xaml,ScrollBar.xaml" "/resource:$root\MiamiBanner.jpg,MiamiBanner.jpg" "/win32icon:$icon" "/out:$OutputPath" @defines @src $buildInfo
     if($LASTEXITCODE -ne 0){throw 'Compiler failed'}
     Write-Host ("BUILD: {0} bytes" -f (Get-Item -LiteralPath $OutputPath).Length)
 }finally{
